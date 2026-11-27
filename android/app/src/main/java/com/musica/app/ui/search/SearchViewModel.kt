@@ -3,6 +3,7 @@ package com.musica.app.ui.search
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.musica.app.data.local.SongCache
 import com.musica.app.data.model.Song
 import com.musica.app.data.repository.SearchRepository
 import kotlinx.coroutines.Job
@@ -13,144 +14,176 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 class SearchViewModel(
-    private val repository: SearchRepository
+    private val repository: SearchRepository,
+    private val songCache: SongCache
 ) : ViewModel() {
 
-    private val _query =
-        MutableStateFlow("")
+    private val _query = MutableStateFlow("")
+    val query: StateFlow<String> = _query.asStateFlow()
 
-    val query: StateFlow<String> =
-        _query.asStateFlow()
+    private val _songs = MutableStateFlow<List<Song>>(emptyList())
+    val songs: StateFlow<List<Song>> = _songs.asStateFlow()
 
+    private val _isLoading = MutableStateFlow(false)
+    val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
-    private val _songs =
-        MutableStateFlow<List<Song>>(emptyList())
+    private val _isLoadingMore = MutableStateFlow(false)
+    val isLoadingMore: StateFlow<Boolean> = _isLoadingMore.asStateFlow()
 
-    val songs: StateFlow<List<Song>> =
-        _songs.asStateFlow()
+    private val _hasMore = MutableStateFlow(false)
+    val hasMore: StateFlow<Boolean> = _hasMore.asStateFlow()
 
+    private val _isOfflineCache = MutableStateFlow(false)
+    val isOfflineCache: StateFlow<Boolean> = _isOfflineCache.asStateFlow()
 
-    private val _isLoading =
-        MutableStateFlow(false)
+    private val _error = MutableStateFlow<String?>(null)
+    val error: StateFlow<String?> = _error.asStateFlow()
 
-    val isLoading: StateFlow<Boolean> =
-        _isLoading.asStateFlow()
-
-
-    private val _error =
-        MutableStateFlow<String?>(null)
-
-    val error: StateFlow<String?> =
-        _error.asStateFlow()
-
+    private val _recentSearches = MutableStateFlow(loadInitialRecentSearches())
+    val recentSearches: StateFlow<List<String>> = _recentSearches.asStateFlow()
 
     private var searchJob: Job? = null
+    private var currentLimit = 20
 
+    private fun loadInitialRecentSearches(): List<String> {
+        val saved = songCache.getRecentSearches()
+        return if (saved.isNotEmpty()) {
+            saved
+        } else {
+            listOf("Arijit Singh", "English hits", "Workout songs")
+        }
+    }
 
-    fun updateQuery(
-        newQuery: String
-    ) {
-
+    fun updateQuery(newQuery: String) {
         _query.value = newQuery
-
         searchJob?.cancel()
 
         if (newQuery.isBlank()) {
-
             _songs.value = emptyList()
             _error.value = null
             _isLoading.value = false
-
+            _isLoadingMore.value = false
+            _hasMore.value = false
+            _isOfflineCache.value = false
             return
         }
 
-
-        searchJob =
-            viewModelScope.launch {
-
-                delay(300)
-
-                search(newQuery.trim())
-            }
+        searchJob = viewModelScope.launch {
+            delay(300)
+            search(newQuery.trim())
+        }
     }
 
+    fun selectRecentSearch(recentQuery: String) {
+        _query.value = recentQuery
+        search(recentQuery.trim())
+    }
 
-    fun search(
-        query: String = _query.value.trim()
-    ) {
-
-        if (query.isBlank()) {
-            return
-        }
+    fun search(query: String = _query.value.trim()) {
+        if (query.isBlank()) return
 
         searchJob?.cancel()
+        currentLimit = 20
 
-        searchJob =
-            viewModelScope.launch {
+        searchJob = viewModelScope.launch {
+            _isLoading.value = true
+            _isLoadingMore.value = false
+            _error.value = null
+            _isOfflineCache.value = false
 
-                _isLoading.value = true
-                _error.value = null
+            val result = repository.searchSongs(
+                query = query,
+                limit = currentLimit
+            )
 
-                val result =
-                    repository.searchSongs(
-                        query = query,
-                        limit = 20
-                    )
-
-                result
-                    .onSuccess { songs ->
-
-                        _songs.value = songs
-                    }
-                    .onFailure { exception ->
-
+            result
+                .onSuccess { songs ->
+                    val unique = songs.distinctBy { it.videoId }
+                    _songs.value = unique
+                    _hasMore.value = unique.size >= 20
+                    _isOfflineCache.value = false
+                    songCache.saveSearch(query, unique)
+                    songCache.addRecentSearch(query)
+                    _recentSearches.value = loadInitialRecentSearches()
+                }
+                .onFailure { exception ->
+                    val cached = songCache.getSearch(query)
+                    if (!cached.isNullOrEmpty()) {
+                        _songs.value = cached
+                        _hasMore.value = false
+                        _isOfflineCache.value = true
+                        _error.value = null
+                    } else {
                         _songs.value = emptyList()
-
-                        _error.value =
-                            exception.message
-                                ?: "Search failed"
+                        _hasMore.value = false
+                        _isOfflineCache.value = false
+                        _error.value = exception.message ?: "Unable to search. Check your internet connection."
                     }
+                }
 
-                _isLoading.value = false
-            }
+            _isLoading.value = false
+        }
     }
 
+    fun loadMore() {
+        val activeQuery = _query.value.trim()
+        if (
+            activeQuery.isBlank() ||
+            _isLoading.value ||
+            _isLoadingMore.value ||
+            !_hasMore.value ||
+            _isOfflineCache.value ||
+            currentLimit >= 50
+        ) {
+            return
+        }
+
+        viewModelScope.launch {
+            _isLoadingMore.value = true
+            currentLimit = 50
+
+            val result = repository.searchSongs(
+                query = activeQuery,
+                limit = currentLimit
+            )
+
+            result
+                .onSuccess { fetched ->
+                    val merged = (_songs.value + fetched).distinctBy { it.videoId }.take(50)
+                    _songs.value = merged
+                    _hasMore.value = false
+                    songCache.saveSearch(activeQuery, merged)
+                }
+                .onFailure {
+                    _hasMore.value = false
+                }
+
+            _isLoadingMore.value = false
+        }
+    }
 
     fun clearSearch() {
-
         searchJob?.cancel()
-
         _query.value = ""
         _songs.value = emptyList()
         _error.value = null
         _isLoading.value = false
+        _isLoadingMore.value = false
+        _hasMore.value = false
+        _isOfflineCache.value = false
     }
 }
 
-
 class SearchViewModelFactory(
-    private val repository: SearchRepository
+    private val repository: SearchRepository,
+    private val songCache: SongCache
 ) : ViewModelProvider.Factory {
 
     @Suppress("UNCHECKED_CAST")
-
-    override fun <T : ViewModel> create(
-        modelClass: Class<T>
-    ): T {
-
-        if (
-            modelClass.isAssignableFrom(
-                SearchViewModel::class.java
-            )
-        ) {
-
-            return SearchViewModel(
-                repository
-            ) as T
+    override fun <T : ViewModel> create(modelClass: Class<T>): T {
+        if (modelClass.isAssignableFrom(SearchViewModel::class.java)) {
+            return SearchViewModel(repository, songCache) as T
         }
-
-        throw IllegalArgumentException(
-            "Unknown ViewModel class"
-        )
+        throw IllegalArgumentException("Unknown ViewModel class")
     }
 }

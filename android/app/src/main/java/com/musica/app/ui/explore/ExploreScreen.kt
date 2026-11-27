@@ -16,554 +16,274 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavController
+import com.musica.app.data.local.SongCache
+import com.musica.app.data.model.Song
+import com.musica.app.data.remote.MusicaApiClient
+import com.musica.app.data.repository.SearchRepository
+import com.musica.app.navigation.Screen
+import com.musica.app.ui.components.PlaylistPickerDialog
+import com.musica.app.ui.components.SongRowItem
+import com.musica.app.ui.library.LibraryViewModel
+import com.musica.app.ui.player.PlaybackViewModel
 
-private data class ExploreSong(
-    val title: String,
-    val artist: String,
-    val imageUrl: String
-)
-
-private data class ExploreCategory(
-    val name: String,
-    val imageUrl: String
-)
-
-private val exploreSongs = listOf(
-    ExploreSong(
-        "Apna Bana Le",
-        "Arijit Singh",
-        "https://i.ytimg.com/vi/ElZfdU54Cp8/hqdefault.jpg"
-    ),
-    ExploreSong(
-        "Arabic Kuthu",
-        "Anirudh Ravichander",
-        "https://i.ytimg.com/vi/OiC1rgCPm1E/hqdefault.jpg"
-    ),
-    ExploreSong(
-        "Infinity",
-        "Jaymes Young",
-        "https://i.ytimg.com/vi/PWqEPKduGm8/hqdefault.jpg"
-    ),
-    ExploreSong(
-        "Zaalima",
-        "Arijit Singh",
-        "https://i.ytimg.com/vi/3P4Z7kK4sJk/hqdefault.jpg"
-    )
-)
-
-private val categories = listOf(
-    ExploreCategory(
-        "Chill",
-        "https://i.ytimg.com/vi/PWqEPKduGm8/hqdefault.jpg"
-    ),
-    ExploreCategory(
-        "Workout",
-        "https://i.ytimg.com/vi/OiC1rgCPm1E/hqdefault.jpg"
-    ),
-    ExploreCategory(
-        "Romantic",
-        "https://i.ytimg.com/vi/ElZfdU54Cp8/hqdefault.jpg"
-    ),
-    ExploreCategory(
-        "Lo-fi",
-        "https://i.ytimg.com/vi/PWqEPKduGm8/hqdefault.jpg"
-    )
-)
-
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ExploreScreen() {
+fun ExploreScreen(
+    navController: NavController,
+    libraryViewModel: LibraryViewModel,
+    playbackViewModel: PlaybackViewModel
+) {
+    val context = LocalContext.current
+    val exploreViewModel: ExploreViewModel = viewModel(
+        factory = ExploreViewModelFactory(
+            repository = SearchRepository(MusicaApiClient.api),
+            songCache = SongCache(context)
+        )
+    )
 
-    Box(
+    val selectedCategory by exploreViewModel.selectedCategory.collectAsState()
+    val songs by exploreViewModel.songs.collectAsState()
+    val isLoading by exploreViewModel.isLoading.collectAsState()
+    val isRefreshing by exploreViewModel.isRefreshing.collectAsState()
+    val isOfflineCache by exploreViewModel.isOfflineCache.collectAsState()
+    val error by exploreViewModel.error.collectAsState()
+
+    val currentSong by playbackViewModel.currentSong.collectAsState()
+    val isPlaying by playbackViewModel.isPlaying.collectAsState()
+    val isPlaybackLoading by playbackViewModel.isLoading.collectAsState()
+
+    var playlistPickerSong by remember { mutableStateOf<Song?>(null) }
+
+    PullToRefreshBox(
+        isRefreshing = isRefreshing,
+        onRefresh = { exploreViewModel.refresh() },
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
     ) {
-
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
                 top = 16.dp,
-                bottom = 145.dp
+                bottom = 24.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(26.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-
-            // ==========================================
-            // HEADER
-            // ==========================================
-
             item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Explore",
+                        color = Color.White,
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.Bold
+                    )
 
-                Text(
-                    text = "Explore",
-                    color = Color.White,
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.Bold
-                )
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                ExploreSearchBar()
+                    IconButton(
+                        onClick = { navController.navigate(Screen.Search.route) }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = "Search",
+                            tint = Color.White
+                        )
+                    }
+                }
             }
 
-            // ==========================================
-            // TABS
-            // ==========================================
-
             item {
-
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-
-                    ExploreTab(
-                        text = "Explore",
-                        selected = true
-                    )
-
-                    ExploreTab(
-                        text = "Suggestions",
-                        selected = false
-                    )
-
-                    ExploreTab(
-                        text = "Albums",
-                        selected = false
-                    )
-                }
-            }
-
-            // ==========================================
-            // FOR YOU
-            // ==========================================
-
-            item {
-
-                SectionTitle("For you")
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-
-                    items(exploreSongs) { song ->
-
-                        ExploreSongCard(song)
-                    }
-                }
-            }
-
-            // ==========================================
-            // MOODS
-            // ==========================================
-
-            item {
-
-                SectionTitle("Moods and moments")
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-
-                    items(categories) { category ->
-
-                        CategoryCard(category)
-                    }
-                }
-            }
-
-            // ==========================================
-            // POPULAR NOW
-            // ==========================================
-
-            item {
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-
-                    SectionTitle("Popular now")
-
-                    IconButton(
-                        onClick = { }
-                    ) {
-
-                        Icon(
-                            imageVector = Icons.Default.Shuffle,
-                            contentDescription = "Shuffle",
-                            tint = Color.White
+                    exploreViewModel.categories.forEach { category ->
+                        CategoryChip(
+                            text = category.label,
+                            selected = category.id == selectedCategory.id,
+                            onClick = { exploreViewModel.selectCategory(category) }
                         )
                     }
                 }
+            }
 
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-
-                    exploreSongs.forEach { song ->
-
-                        ExploreSongRow(song)
+            if (isOfflineCache) {
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF1E1E1E))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CloudOff,
+                            contentDescription = null,
+                            tint = Color.LightGray,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Offline — showing cached ${selectedCategory.label} songs",
+                            color = Color.LightGray,
+                            fontSize = 13.sp
+                        )
                     }
                 }
             }
+
+            if (songs.isNotEmpty()) {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                playbackViewModel.playSongs(songs, shuffle = false)
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Play All")
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                playbackViewModel.playSongs(songs, shuffle = true)
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                Icons.Default.Shuffle,
+                                contentDescription = null,
+                                tint = Color.White
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Shuffle", color = Color.White)
+                        }
+                    }
+                }
+            }
+
+            if (isLoading && songs.isEmpty()) {
+                item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 40.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(color = Color.White)
+                    }
+                }
+            } else if (!error.isNullOrBlank() && songs.isEmpty()) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFF181818))
+                            .padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = error ?: "Unable to load songs",
+                            color = Color.LightGray,
+                            fontSize = 14.sp
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Button(onClick = { exploreViewModel.refresh() }) {
+                            Text("Retry")
+                        }
+                    }
+                }
+            } else {
+                items(
+                    items = songs,
+                    key = { it.videoId }
+                ) { song ->
+                    SongRowItem(
+                        song = song,
+                        libraryViewModel = libraryViewModel,
+                        playbackViewModel = playbackViewModel,
+                        isCurrentSong = currentSong?.videoId == song.videoId,
+                        isPlaying = isPlaying,
+                        isPlaybackLoading = isPlaybackLoading,
+                        onAddToPlaylist = { playlistPickerSong = it }
+                    )
+                }
+            }
         }
+    }
 
-        // ==========================================
-        // MINI PLAYER
-        // ==========================================
-
-        ExploreMiniPlayer(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(
-                    start = 10.dp,
-                    end = 10.dp,
-                    bottom = 8.dp
-                )
+    playlistPickerSong?.let { songToAdd ->
+        PlaylistPickerDialog(
+            song = songToAdd,
+            libraryViewModel = libraryViewModel,
+            onDismiss = { playlistPickerSong = null }
         )
     }
 }
 
-// =====================================================
-// SEARCH BAR
-// =====================================================
-
 @Composable
-private fun ExploreSearchBar() {
-
-    TextField(
-        value = "",
-        onValueChange = { },
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(52.dp),
-        placeholder = {
-            Text(
-                text = "Search music",
-                color = Color.Gray
-            )
-        },
-        leadingIcon = {
-            Icon(
-                imageVector = Icons.Default.Search,
-                contentDescription = "Search",
-                tint = Color.LightGray
-            )
-        },
-        singleLine = true,
-        shape = RoundedCornerShape(14.dp),
-        colors = TextFieldDefaults.colors(
-            focusedContainerColor = Color(0xFF181818),
-            unfocusedContainerColor = Color(0xFF181818),
-            disabledContainerColor = Color(0xFF181818),
-            focusedTextColor = Color.White,
-            unfocusedTextColor = Color.White,
-            cursorColor = Color.White,
-            focusedIndicatorColor = Color.Transparent,
-            unfocusedIndicatorColor = Color.Transparent
-        )
-    )
-}
-
-// =====================================================
-// TAB
-// =====================================================
-
-@Composable
-private fun ExploreTab(
+private fun CategoryChip(
     text: String,
-    selected: Boolean
+    selected: Boolean,
+    onClick: () -> Unit
 ) {
-
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(20.dp))
-            .background(
-                if (selected)
-                    Color.White
-                else
-                    Color(0xFF181818)
-            )
-            .clickable { }
-            .padding(
-                horizontal = 18.dp,
-                vertical = 9.dp
-            )
+            .background(if (selected) Color.White else Color(0xFF181818))
+            .clickable { onClick() }
+            .padding(horizontal = 18.dp, vertical = 9.dp)
     ) {
-
         Text(
             text = text,
             color = if (selected) Color.Black else Color.LightGray,
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium
         )
-    }
-}
-
-// =====================================================
-// SECTION TITLE
-// =====================================================
-
-@Composable
-private fun SectionTitle(
-    title: String
-) {
-
-    Text(
-        text = title,
-        color = Color.White,
-        fontSize = 21.sp,
-        fontWeight = FontWeight.Bold
-    )
-}
-
-// =====================================================
-// SONG CARD
-// =====================================================
-
-@Composable
-private fun ExploreSongCard(
-    song: ExploreSong
-) {
-
-    Column(
-        modifier = Modifier
-            .width(150.dp)
-            .clickable { }
-    ) {
-
-        AsyncImage(
-            model = song.imageUrl,
-            contentDescription = song.title,
-            modifier = Modifier
-                .size(150.dp)
-                .clip(RoundedCornerShape(14.dp)),
-            contentScale = ContentScale.Crop
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Text(
-            text = song.title,
-            color = Color.White,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-
-        Text(
-            text = song.artist,
-            color = Color.Gray,
-            fontSize = 12.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-// =====================================================
-// CATEGORY CARD
-// =====================================================
-
-@Composable
-private fun CategoryCard(
-    category: ExploreCategory
-) {
-
-    Box(
-        modifier = Modifier
-            .width(190.dp)
-            .height(115.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .clickable { }
-    ) {
-
-        AsyncImage(
-            model = category.imageUrl,
-            contentDescription = category.name,
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop
-        )
-
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.45f))
-        )
-
-        Text(
-            text = category.name,
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(14.dp),
-            color = Color.White,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold
-        )
-    }
-}
-
-// =====================================================
-// SONG ROW
-// =====================================================
-
-@Composable
-private fun ExploreSongRow(
-    song: ExploreSong
-) {
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { }
-            .padding(vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-
-        AsyncImage(
-            model = song.imageUrl,
-            contentDescription = song.title,
-            modifier = Modifier
-                .size(56.dp)
-                .clip(RoundedCornerShape(7.dp)),
-            contentScale = ContentScale.Crop
-        )
-
-        Spacer(modifier = Modifier.width(12.dp))
-
-        Column(
-            modifier = Modifier.weight(1f)
-        ) {
-
-            Text(
-                text = song.title,
-                color = Color.White,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            Text(
-                text = song.artist,
-                color = Color.Gray,
-                fontSize = 13.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        IconButton(
-            onClick = { }
-        ) {
-
-            Icon(
-                imageVector = Icons.Default.MoreVert,
-                contentDescription = "More",
-                tint = Color.LightGray
-            )
-        }
-    }
-}
-
-// =====================================================
-// MINI PLAYER
-// =====================================================
-
-@Composable
-private fun ExploreMiniPlayer(
-    modifier: Modifier = Modifier
-) {
-
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(56.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF181818))
-            .padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-
-        AsyncImage(
-            model = exploreSongs.first().imageUrl,
-            contentDescription = "Current song",
-            modifier = Modifier
-                .size(42.dp)
-                .clip(RoundedCornerShape(7.dp)),
-            contentScale = ContentScale.Crop
-        )
-
-        Spacer(modifier = Modifier.width(10.dp))
-
-        Column(
-            modifier = Modifier.weight(1f)
-        ) {
-
-            Text(
-                text = exploreSongs.first().title,
-                color = Color.White,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            Text(
-                text = exploreSongs.first().artist,
-                color = Color.Gray,
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        IconButton(
-            onClick = { }
-        ) {
-
-            Icon(
-                imageVector = Icons.Default.PlayArrow,
-                contentDescription = "Play",
-                tint = Color.White,
-                modifier = Modifier.size(30.dp)
-            )
-        }
     }
 }
