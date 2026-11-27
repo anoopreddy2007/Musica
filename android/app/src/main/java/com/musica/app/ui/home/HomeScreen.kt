@@ -2,7 +2,6 @@ package com.musica.app.ui.home
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,18 +17,26 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,109 +46,99 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.navigation.NavController
 import coil.compose.AsyncImage
-
-private data class HomeSong(
-    val title: String,
-    val artist: String,
-    val imageUrl: String
-)
-
-private data class HomePlaylist(
-    val name: String,
-    val imageUrl: String
-)
-
-private val sampleSongs = listOf(
-    HomeSong(
-        "Apna Bana Le",
-        "Arijit Singh",
-        "https://i.ytimg.com/vi/ElZfdU54Cp8/hqdefault.jpg"
-    ),
-    HomeSong(
-        "Arabic Kuthu",
-        "Anirudh Ravichander",
-        "https://i.ytimg.com/vi/OiC1rgCPm1E/hqdefault.jpg"
-    ),
-    HomeSong(
-        "Zaalima",
-        "Arijit Singh",
-        "https://i.ytimg.com/vi/3P4Z7kK4sJk/hqdefault.jpg"
-    ),
-    HomeSong(
-        "Infinity",
-        "Jaymes Young",
-        "https://i.ytimg.com/vi/PWqEPKduGm8/hqdefault.jpg"
-    )
-)
-
-private val samplePlaylists = listOf(
-    HomePlaylist(
-        "Liked Songs",
-        "https://i.ytimg.com/vi/ElZfdU54Cp8/hqdefault.jpg"
-    ),
-    HomePlaylist(
-        "My Playlist",
-        "https://i.ytimg.com/vi/OiC1rgCPm1E/hqdefault.jpg"
-    ),
-    HomePlaylist(
-        "Workout",
-        "https://i.ytimg.com/vi/PWqEPKduGm8/hqdefault.jpg"
-    )
-)
+import com.musica.app.data.local.PlaylistEntity
+import com.musica.app.data.local.toSong
+import com.musica.app.data.model.Song
+import com.musica.app.navigation.Screen
+import com.musica.app.ui.library.LibraryViewModel
+import com.musica.app.ui.player.PlaybackViewModel
+import java.util.Calendar
 
 @Composable
-fun HomeScreen() {
+fun HomeScreen(
+    navController: NavController,
+    libraryViewModel: LibraryViewModel,
+    playbackViewModel: PlaybackViewModel
+) {
+    val history by libraryViewModel.history.collectAsState()
+    val likedSongs by libraryViewModel.likedSongs.collectAsState()
+    val playlists by libraryViewModel.playlists.collectAsState()
+    val currentSong by playbackViewModel.currentSong.collectAsState()
+
+    var showCreatePlaylistDialog by remember { mutableStateOf(false) }
+    var newPlaylistName by remember { mutableStateOf("") }
+
+    val uniqueRecentSongs = remember(history) {
+        history
+            .map { it.toSong() }
+            .distinctBy { it.videoId }
+    }
+
+    val continueListeningSongs = remember(currentSong, uniqueRecentSongs) {
+        val list = mutableListOf<Song>()
+        if (currentSong != null) {
+            list.add(currentSong!!)
+        }
+        uniqueRecentSongs.forEach { song ->
+            if (list.none { it.videoId == song.videoId }) {
+                list.add(song)
+            }
+        }
+        list.take(6)
+    }
+
+    val isLibraryEmpty =
+        history.isEmpty() && likedSongs.isEmpty() && playlists.isEmpty() && currentSong == null
+
+    val greeting = remember {
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        when (hour) {
+            in 5..11 -> "Good morning"
+            in 12..16 -> "Good afternoon"
+            else -> "Good evening"
+        }
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
     ) {
-
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
                 top = 16.dp,
-                bottom = 110.dp
+                bottom = 24.dp
             ),
             verticalArrangement = Arrangement.spacedBy(26.dp)
         ) {
-
-            // ==========================================
-            // HEADER
-            // ==========================================
-
             item {
-
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-
                     Column {
-
                         Text(
                             text = "Musica",
                             color = Color.White,
                             fontSize = 28.sp,
                             fontWeight = FontWeight.Bold
                         )
-
                         Spacer(modifier = Modifier.height(3.dp))
-
                         Text(
-                            text = "Good evening",
+                            text = greeting,
                             color = Color.Gray,
                             fontSize = 14.sp
                         )
                     }
 
                     IconButton(
-                        onClick = { }
+                        onClick = { navController.navigate(Screen.Search.route) }
                     ) {
                         Icon(
                             imageVector = Icons.Default.Search,
@@ -152,142 +149,199 @@ fun HomeScreen() {
                 }
             }
 
-            // ==========================================
-            // KEEP LISTENING
-            // ==========================================
-
-            item {
-
-                SectionHeader(
-                    title = "Keep listening",
-                    action = "See all"
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-
-                    items(sampleSongs.take(3)) { song ->
-
-                        ListeningCard(song = song)
-                    }
+            if (isLibraryEmpty) {
+                item {
+                    EmptyLibraryCard(
+                        onSearchClick = {
+                            navController.navigate(Screen.Search.route)
+                        },
+                        onExploreClick = {
+                            navController.navigate(Screen.Explore.route)
+                        }
+                    )
                 }
-            }
-
-            // ==========================================
-            // YOUR PLAYLISTS
-            // ==========================================
-
-            item {
-
-                SectionHeader(
-                    title = "Your playlists",
-                    action = "See all"
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-
-                    items(samplePlaylists) { playlist ->
-
-                        PlaylistCard(
-                            playlist = playlist
-                        )
-                    }
-
+            } else {
+                if (continueListeningSongs.isNotEmpty()) {
                     item {
+                        SectionHeader(
+                            title = "Continue listening",
+                            action = "History",
+                            onActionClick = {
+                                navController.navigate(Screen.History.route)
+                            }
+                        )
 
-                        CreatePlaylistCard()
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            items(
+                                items = continueListeningSongs,
+                                key = { it.videoId }
+                            ) { song ->
+                                ListeningCard(
+                                    song = song,
+                                    onClick = { playbackViewModel.playSong(song) }
+                                )
+                            }
+                        }
                     }
                 }
-            }
 
-            // ==========================================
-            // FRESH FINDS
-            // ==========================================
+                item {
+                    SectionHeader(
+                        title = "Your playlists",
+                        action = "See all",
+                        onActionClick = {
+                            navController.navigate(Screen.Library.route)
+                        }
+                    )
 
-            item {
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                SectionHeader(
-                    title = "Fresh finds",
-                    action = "See all"
-                )
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        items(
+                            items = playlists.sortedByDescending { it.createdAt },
+                            key = { it.id }
+                        ) { playlist ->
+                            HomePlaylistCard(
+                                playlist = playlist,
+                                onClick = {
+                                    navController.navigate("playlist/${playlist.id}")
+                                }
+                            )
+                        }
 
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-
-                    sampleSongs.forEach { song ->
-
-                        SongRow(song = song)
+                        item {
+                            CreatePlaylistCard(
+                                onClick = { showCreatePlaylistDialog = true }
+                            )
+                        }
                     }
                 }
-            }
 
-            // ==========================================
-            // LISTEN AGAIN
-            // ==========================================
+                if (uniqueRecentSongs.isNotEmpty()) {
+                    item {
+                        SectionHeader(
+                            title = "Recently played",
+                            action = "See all",
+                            onActionClick = {
+                                navController.navigate(Screen.History.route)
+                            }
+                        )
 
-            item {
+                        Spacer(modifier = Modifier.height(12.dp))
 
-                SectionHeader(
-                    title = "Listen again",
-                    action = "See all"
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-
-                    items(sampleSongs) { song ->
-
-                        ListeningCard(song = song)
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            uniqueRecentSongs.take(12).forEach { song ->
+                                HomeSongRow(
+                                    song = song,
+                                    onClick = { playbackViewModel.playSong(song) }
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
+    }
 
-        // ==========================================
-        // MINI PLAYER
-        // ==========================================
-
-        MiniPlayer(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(
-                    start = 10.dp,
-                    end = 10.dp,
-                    bottom = 8.dp
+    if (showCreatePlaylistDialog) {
+        AlertDialog(
+            onDismissRequest = { showCreatePlaylistDialog = false },
+            title = { Text("Create playlist") },
+            text = {
+                OutlinedTextField(
+                    value = newPlaylistName,
+                    onValueChange = {
+                        if (it.length <= 80) newPlaylistName = it
+                    },
+                    label = { Text("Playlist name (1–80 chars)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
                 )
+            },
+            confirmButton = {
+                Button(
+                    enabled = newPlaylistName.trim().isNotEmpty(),
+                    onClick = {
+                        libraryViewModel.createPlaylist(newPlaylistName.trim())
+                        newPlaylistName = ""
+                        showCreatePlaylistDialog = false
+                    }
+                ) {
+                    Text("Create")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreatePlaylistDialog = false }) {
+                    Text("Cancel")
+                }
+            }
         )
     }
 }
 
-// =====================================================
-// SECTION HEADER
-// =====================================================
+@Composable
+private fun EmptyLibraryCard(
+    onSearchClick: () -> Unit,
+    onExploreClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xFF181818))
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(
+            imageVector = Icons.Default.MusicNote,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(44.dp)
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Text(
+            text = "Your library is empty",
+            color = Color.White,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "Search for your favorite songs or explore trending music to get started.",
+            color = Color.Gray,
+            fontSize = 13.sp
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(onClick = onSearchClick) {
+                Text("Search Music")
+            }
+            OutlinedButton(onClick = onExploreClick) {
+                Text("Explore", color = Color.White)
+            }
+        }
+    }
+}
 
 @Composable
 private fun SectionHeader(
     title: String,
-    action: String
+    action: String,
+    onActionClick: () -> Unit
 ) {
-
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-
         Text(
             text = title,
             color = Color.White,
@@ -298,28 +352,27 @@ private fun SectionHeader(
         Text(
             text = action,
             color = Color.LightGray,
-            fontSize = 13.sp
+            fontSize = 13.sp,
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .clickable { onActionClick() }
+                .padding(horizontal = 6.dp, vertical = 4.dp)
         )
     }
 }
 
-// =====================================================
-// LISTENING CARD
-// =====================================================
-
 @Composable
 private fun ListeningCard(
-    song: HomeSong
+    song: Song,
+    onClick: () -> Unit
 ) {
-
     Column(
         modifier = Modifier
             .width(145.dp)
-            .clickable { }
+            .clickable { onClick() }
     ) {
-
         AsyncImage(
-            model = song.imageUrl,
+            model = song.thumbnail,
             contentDescription = song.title,
             modifier = Modifier
                 .size(145.dp)
@@ -339,7 +392,7 @@ private fun ListeningCard(
         )
 
         Text(
-            text = song.artist,
+            text = song.artists.joinToString(", "),
             color = Color.Gray,
             fontSize = 12.sp,
             maxLines = 1,
@@ -348,29 +401,30 @@ private fun ListeningCard(
     }
 }
 
-// =====================================================
-// PLAYLIST CARD
-// =====================================================
-
 @Composable
-private fun PlaylistCard(
-    playlist: HomePlaylist
+private fun HomePlaylistCard(
+    playlist: PlaylistEntity,
+    onClick: () -> Unit
 ) {
-
     Column(
         modifier = Modifier
-            .width(150.dp)
-            .clickable { }
+            .width(145.dp)
+            .clickable { onClick() }
     ) {
-
-        AsyncImage(
-            model = playlist.imageUrl,
-            contentDescription = playlist.name,
+        Box(
             modifier = Modifier
-                .size(150.dp)
-                .clip(RoundedCornerShape(14.dp)),
-            contentScale = ContentScale.Crop
-        )
+                .size(145.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF202020)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.LibraryMusic,
+                contentDescription = playlist.name,
+                tint = Color.LightGray,
+                modifier = Modifier.size(44.dp)
+            )
+        }
 
         Spacer(modifier = Modifier.height(8.dp))
 
@@ -385,61 +439,53 @@ private fun PlaylistCard(
     }
 }
 
-// =====================================================
-// CREATE PLAYLIST
-// =====================================================
-
 @Composable
-private fun CreatePlaylistCard() {
-
+private fun CreatePlaylistCard(
+    onClick: () -> Unit
+) {
     Column(
         modifier = Modifier
-            .width(150.dp)
-            .height(180.dp)
+            .width(145.dp)
+            .height(145.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(Color(0xFF181818))
-            .clickable { },
+            .clickable { onClick() },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-
         Icon(
             imageVector = Icons.Default.Add,
             contentDescription = "Create playlist",
             tint = Color.White,
-            modifier = Modifier.size(38.dp)
+            modifier = Modifier.size(34.dp)
         )
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
         Text(
             text = "Create playlist",
             color = Color.White,
-            fontSize = 14.sp,
+            fontSize = 13.sp,
             fontWeight = FontWeight.Medium
         )
     }
 }
 
-// =====================================================
-// SONG ROW
-// =====================================================
-
 @Composable
-private fun SongRow(
-    song: HomeSong
+private fun HomeSongRow(
+    song: Song,
+    onClick: () -> Unit
 ) {
-
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { }
+            .clip(RoundedCornerShape(8.dp))
+            .clickable { onClick() }
             .padding(vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-
         AsyncImage(
-            model = song.imageUrl,
+            model = song.thumbnail,
             contentDescription = song.title,
             modifier = Modifier
                 .size(56.dp)
@@ -449,10 +495,7 @@ private fun SongRow(
 
         Spacer(modifier = Modifier.width(12.dp))
 
-        Column(
-            modifier = Modifier.weight(1f)
-        ) {
-
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = song.title,
                 color = Color.White,
@@ -463,99 +506,11 @@ private fun SongRow(
             )
 
             Text(
-                text = song.artist,
+                text = song.artists.joinToString(", "),
                 color = Color.Gray,
                 fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        IconButton(
-            onClick = { }
-        ) {
-
-            Icon(
-                imageVector = Icons.Default.MoreVert,
-                contentDescription = "More",
-                tint = Color.LightGray
-            )
-        }
-    }
-}
-
-// =====================================================
-// MINI PLAYER
-// =====================================================
-
-@Composable
-private fun MiniPlayer(
-    modifier: Modifier = Modifier
-) {
-
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(56.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF181818))
-            .padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-
-        AsyncImage(
-            model = sampleSongs.first().imageUrl,
-            contentDescription = "Current song",
-            modifier = Modifier
-                .size(46.dp)
-                .clip(RoundedCornerShape(7.dp)),
-            contentScale = ContentScale.Crop
-        )
-
-        Spacer(modifier = Modifier.width(10.dp))
-
-        Column(
-            modifier = Modifier.weight(1f)
-        ) {
-
-            Text(
-                text = sampleSongs.first().title,
-                color = Color.White,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            Text(
-                text = sampleSongs.first().artist,
-                color = Color.Gray,
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        IconButton(
-            onClick = { }
-        ) {
-
-            Icon(
-                imageVector = Icons.Default.Shuffle,
-                contentDescription = "Shuffle",
-                tint = Color.LightGray
-            )
-        }
-
-        IconButton(
-            onClick = { }
-        ) {
-
-            Icon(
-                imageVector = Icons.Default.PlayArrow,
-                contentDescription = "Play",
-                tint = Color.White,
-                modifier = Modifier.size(30.dp)
             )
         }
     }
