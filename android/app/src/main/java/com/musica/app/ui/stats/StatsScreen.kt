@@ -1,7 +1,9 @@
 package com.musica.app.ui.stats
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,33 +13,42 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import com.musica.app.data.model.Song
 import com.musica.app.data.model.TopSong
+import com.musica.app.data.repository.StatsPeriod
 import com.musica.app.ui.player.PlaybackViewModel
 
 
 @Composable
 fun StatsScreen(
     viewModel: StatsViewModel,
+    playbackViewModel: PlaybackViewModel,
     navController: NavController
 ) {
 
     val topSongs by viewModel.top50Songs.collectAsState()
+    val selectedPeriod by viewModel.selectedPeriod.collectAsState()
+    val top50PlaylistId by viewModel.top50PlaylistId.collectAsState()
 
-    val playbackViewModel: PlaybackViewModel =
-        viewModel()
+    LaunchedEffect(Unit) {
+        viewModel.syncTop50Playlist()
+    }
 
 
     Column(
@@ -57,19 +68,63 @@ fun StatsScreen(
         )
 
         Spacer(
-            modifier = Modifier.height(8.dp)
+            modifier = Modifier.height(10.dp)
         )
 
-
         // ==========================================
-        // SUBTITLE
+        // PERIOD FILTER CHIPS
         // ==========================================
 
-        Text(
-            text = "Your Top 50 Songs",
-            fontSize = 20.sp,
-            fontWeight = FontWeight.SemiBold
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            StatsPeriod.entries.forEach { period ->
+                val selected = period == selectedPeriod
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(if (selected) Color.White else Color(0xFF242424))
+                        .clickable { viewModel.setPeriod(period) }
+                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                ) {
+                    Text(
+                        text = period.label,
+                        color = if (selected) Color.Black else Color.LightGray,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        }
+
+        Spacer(
+            modifier = Modifier.height(12.dp)
         )
+
+        // ==========================================
+        // SUBTITLE + OPEN TOP 50 PLAYLIST
+        // ==========================================
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Your Top 50 Songs",
+                fontSize = 20.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            top50PlaylistId?.let { playlistId ->
+                OutlinedButton(
+                    onClick = { navController.navigate("playlist/$playlistId") }
+                ) {
+                    Text("Open Playlist")
+                }
+            }
+        }
 
         Spacer(
             modifier = Modifier.height(16.dp)

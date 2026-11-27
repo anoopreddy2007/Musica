@@ -45,4 +45,30 @@ interface HistoryDao {
         LIMIT 50
     """)
     fun getTop50Songs(): Flow<List<TopSong>>
+
+    @Query("""
+        SELECT
+            h.videoId AS videoId,
+            h.title AS title,
+            h.artists AS artists,
+            h.album AS album,
+            h.duration AS duration,
+            h.thumbnail AS thumbnail,
+            COUNT(*) AS playCount,
+            MAX(h.playedAt) AS lastPlayedAt
+        FROM play_history h
+        WHERE h.playedAt >= :sinceTimestamp
+        GROUP BY
+            h.videoId,
+            h.title,
+            h.artists,
+            h.album,
+            h.duration,
+            h.thumbnail
+        ORDER BY
+            playCount DESC,
+            lastPlayedAt DESC
+        LIMIT 50
+    """)
+    fun getTop50SongsSince(sinceTimestamp: Long): Flow<List<TopSong>>
 }
