@@ -1,5 +1,6 @@
 package com.musica.app.navigation
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
@@ -11,10 +12,13 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavType
@@ -24,9 +28,11 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 
+import com.musica.app.data.local.AppSettings
 import com.musica.app.data.local.DatabaseProvider
 import com.musica.app.data.repository.StatsRepository
 
+import com.musica.app.ui.components.MiniPlayer
 import com.musica.app.ui.explore.ExploreScreen
 import com.musica.app.ui.home.HomeScreen
 import com.musica.app.ui.history.HistoryScreen
@@ -36,20 +42,31 @@ import com.musica.app.ui.library.LibraryViewModelFactory
 import com.musica.app.ui.library.LikedSongsScreen
 import com.musica.app.ui.playlist.PlaylistScreen
 import com.musica.app.ui.player.NowPlayingScreen
+import com.musica.app.ui.player.PlaybackViewModel
 import com.musica.app.ui.search.SearchScreen
+import com.musica.app.ui.settings.SettingsScreen
 import com.musica.app.ui.stats.StatsScreen
 import com.musica.app.ui.stats.StatsViewModel
 import com.musica.app.ui.stats.StatsViewModelFactory
 
 
 @Composable
-fun MusicaNavigation() {
+fun MusicaNavigation(
+    appSettings: AppSettings? = null,
+    incomingVideoId: String? = null,
+    onIncomingVideoConsumed: () -> Unit = {}
+) {
 
     val navController =
         rememberNavController()
 
     val context =
         LocalContext.current
+
+    val resolvedAppSettings =
+        remember(appSettings) {
+            appSettings ?: AppSettings(context)
+        }
 
 
     // ==========================================
@@ -105,7 +122,9 @@ fun MusicaNavigation() {
         remember {
 
             StatsRepository(
-                database.historyDao()
+                historyDao = database.historyDao(),
+                playlistDao = database.playlistDao(),
+                playlistSongDao = database.playlistSongDao()
             )
         }
 
@@ -117,6 +136,25 @@ fun MusicaNavigation() {
                     statsRepository
                 )
         )
+
+    // ==========================================
+    // PLAYBACK VIEWMODEL (SHARED)
+    // ==========================================
+
+    val playbackViewModel: PlaybackViewModel =
+        viewModel()
+
+    val currentSong by playbackViewModel.currentSong.collectAsState()
+    val isPlaying by playbackViewModel.isPlaying.collectAsState()
+    val isPlaybackLoading by playbackViewModel.isLoading.collectAsState()
+
+    LaunchedEffect(incomingVideoId) {
+        if (!incomingVideoId.isNullOrBlank()) {
+            playbackViewModel.playByVideoId(incomingVideoId)
+            onIncomingVideoConsumed()
+            navController.navigate(Screen.NowPlaying.route)
+        }
+    }
 
 
     // ==========================================
@@ -131,6 +169,13 @@ fun MusicaNavigation() {
             Screen.Library
         )
 
+    val navBackStackEntry by
+        navController
+            .currentBackStackEntryAsState()
+
+    val currentDestination =
+        navBackStackEntry?.destination
+
 
     // ==========================================
     // SCAFFOLD
@@ -140,94 +185,113 @@ fun MusicaNavigation() {
 
         bottomBar = {
 
-            NavigationBar {
+            if (currentDestination?.route != Screen.NowPlaying.route) {
 
-                val navBackStackEntry by
-                    navController
-                        .currentBackStackEntryAsState()
+                Column {
 
-                val currentDestination =
-                    navBackStackEntry?.destination
-
-
-                bottomScreens.forEach { screen ->
-
-                    val icon =
-                        when (screen) {
-
-                            Screen.Home ->
-                                Icons.Default.Home
-
-                            Screen.Explore ->
-                                Icons.Default.Search
-
-                            Screen.Search ->
-                                Icons.Default.Search
-
-                            Screen.Library ->
-                                Icons.Default.LibraryMusic
-
-                            else ->
-                                Icons.Default.Home
-                        }
-
-
-                    NavigationBarItem(
-
-                        selected =
-                            currentDestination
-                                ?.hierarchy
-                                ?.any {
-                                    it.route ==
-                                        screen.route
-                                } == true,
-
-
-                        onClick = {
-
+                    MiniPlayer(
+                        song = currentSong,
+                        isPlaying = isPlaying,
+                        isLoading = isPlaybackLoading,
+                        onPlayPause = {
+                            playbackViewModel.togglePlayPause()
+                        },
+                        onNext = {
+                            playbackViewModel.nextSong()
+                        },
+                        onOpenPlayer = {
                             navController.navigate(
-                                screen.route
-                            ) {
+                                Screen.NowPlaying.route
+                            )
+                        },
+                        modifier = Modifier.padding(
+                            horizontal = 10.dp,
+                            vertical = 6.dp
+                        )
+                    )
 
-                                popUpTo(
-                                    navController.graph
-                                        .startDestinationId
-                                ) {
+                    NavigationBar {
 
-                                    saveState =
-                                        true
+                        bottomScreens.forEach { screen ->
+
+                            val icon =
+                                when (screen) {
+
+                                    Screen.Home ->
+                                        Icons.Default.Home
+
+                                    Screen.Explore ->
+                                        Icons.Default.Search
+
+                                    Screen.Search ->
+                                        Icons.Default.Search
+
+                                    Screen.Library ->
+                                        Icons.Default.LibraryMusic
+
+                                    else ->
+                                        Icons.Default.Home
                                 }
 
-                                launchSingleTop =
-                                    true
 
-                                restoreState =
-                                    true
-                            }
-                        },
+                            NavigationBarItem(
 
-
-                        icon = {
-
-                            Icon(
-
-                                imageVector =
-                                    icon,
-
-                                contentDescription =
-                                    screen.title
-                            )
-                        },
+                                selected =
+                                    currentDestination
+                                        ?.hierarchy
+                                        ?.any {
+                                            it.route ==
+                                                screen.route
+                                        } == true,
 
 
-                        label = {
+                                onClick = {
 
-                            Text(
-                                text =
-                                    screen.title
+                                    navController.navigate(
+                                        screen.route
+                                    ) {
+
+                                        popUpTo(
+                                            navController.graph
+                                                .startDestinationId
+                                        ) {
+
+                                            saveState =
+                                                true
+                                        }
+
+                                        launchSingleTop =
+                                            true
+
+                                        restoreState =
+                                            true
+                                    }
+                                },
+
+
+                                icon = {
+
+                                    Icon(
+
+                                        imageVector =
+                                            icon,
+
+                                        contentDescription =
+                                            screen.title
+                                    )
+                                },
+
+
+                                label = {
+
+                                    Text(
+                                        text =
+                                            screen.title
+                                    )
+                                }
                             )
                         }
-                    )
+                    }
                 }
             }
         }
@@ -263,7 +327,11 @@ fun MusicaNavigation() {
                 Screen.Home.route
             ) {
 
-                HomeScreen()
+                HomeScreen(
+                    navController = navController,
+                    libraryViewModel = libraryViewModel,
+                    playbackViewModel = playbackViewModel
+                )
             }
 
 
@@ -275,7 +343,11 @@ fun MusicaNavigation() {
                 Screen.Explore.route
             ) {
 
-                ExploreScreen()
+                ExploreScreen(
+                    navController = navController,
+                    libraryViewModel = libraryViewModel,
+                    playbackViewModel = playbackViewModel
+                )
             }
 
 
@@ -288,8 +360,9 @@ fun MusicaNavigation() {
             ) {
 
                 SearchScreen(
-                    navController =
-                        navController
+                    navController = navController,
+                    libraryViewModel = libraryViewModel,
+                    playbackViewModel = playbackViewModel
                 )
             }
 
@@ -303,8 +376,8 @@ fun MusicaNavigation() {
             ) {
 
                 LibraryScreen(
-                    navController =
-                        navController
+                    navController = navController,
+                    libraryViewModel = libraryViewModel
                 )
             }
 
@@ -318,8 +391,9 @@ fun MusicaNavigation() {
             ) {
 
                 LikedSongsScreen(
-                    navController =
-                        navController
+                    navController = navController,
+                    libraryViewModel = libraryViewModel,
+                    playbackViewModel = playbackViewModel
                 )
             }
 
@@ -336,6 +410,9 @@ fun MusicaNavigation() {
 
                     libraryViewModel =
                         libraryViewModel,
+
+                    playbackViewModel =
+                        playbackViewModel,
 
                     navController =
                         navController
@@ -355,6 +432,9 @@ fun MusicaNavigation() {
 
                     viewModel =
                         statsViewModel,
+
+                    playbackViewModel =
+                        playbackViewModel,
 
                     navController =
                         navController
@@ -401,7 +481,13 @@ fun MusicaNavigation() {
                         playlistId,
 
                     navController =
-                        navController
+                        navController,
+
+                    libraryViewModel =
+                        libraryViewModel,
+
+                    playbackViewModel =
+                        playbackViewModel
                 )
             }
 
@@ -416,11 +502,33 @@ fun MusicaNavigation() {
 
                 NowPlayingScreen(
 
+                    playbackViewModel =
+                        playbackViewModel,
+
+                    libraryViewModel =
+                        libraryViewModel,
+
                     onBack = {
 
                         navController
                             .popBackStack()
                     }
+                )
+            }
+
+
+            // ======================================
+            // SETTINGS
+            // ======================================
+
+            composable(
+                Screen.Settings.route
+            ) {
+
+                SettingsScreen(
+                    navController = navController,
+                    appSettings = resolvedAppSettings,
+                    libraryViewModel = libraryViewModel
                 )
             }
         }

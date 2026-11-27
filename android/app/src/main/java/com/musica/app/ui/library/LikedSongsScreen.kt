@@ -47,36 +47,13 @@ import com.musica.app.ui.player.PlaybackViewModel
 
 @Composable
 fun LikedSongsScreen(
-    navController: NavController
+    navController: NavController,
+    libraryViewModel: LibraryViewModel,
+    playbackViewModel: PlaybackViewModel
 ) {
 
-    val context =
-        androidx.compose.ui.platform.LocalContext.current
-
-    val database =
-        DatabaseProvider.getDatabase(context)
-
-    val repository =
-        LibraryRepository(
-            database.likedSongDao(),
-            database.historyDao(),
-            database.playlistDao(),
-            database.playlistSongDao()
-        )
-
-    val viewModel: LibraryViewModel =
-        viewModel(
-            factory =
-                LibraryViewModelFactory(
-                    repository
-                )
-        )
-
     val likedSongs by
-        viewModel.likedSongs.collectAsState()
-
-    val playbackViewModel: PlaybackViewModel =
-        viewModel()
+        libraryViewModel.likedSongs.collectAsState()
 
 
     // ==========================================
@@ -463,7 +440,7 @@ fun LikedSongsScreen(
 
                         onRemove = {
 
-                            viewModel.unlikeSong(
+                            libraryViewModel.unlikeSong(
                                 song.videoId
                             )
                         }

@@ -90,14 +90,46 @@ class LibraryViewModel(
             )
 
     fun createPlaylist(name: String) {
-
-        val trimmedName = name.trim()
-
+        val trimmedName = name.trim().take(80)
         if (trimmedName.isEmpty()) return
 
         viewModelScope.launch {
-            repository.createPlaylist(trimmedName)
+            runCatching {
+                repository.createPlaylist(trimmedName)
+            }
         }
+    }
+
+    fun renamePlaylist(playlistId: Long, newName: String) {
+        val trimmed = newName.trim().take(80)
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            repository.renamePlaylist(playlistId, trimmed)
+        }
+    }
+
+    suspend fun createPlaylistAndAddSong(name: String, song: Song) {
+        val trimmedName = name.trim().take(80)
+        if (trimmedName.isEmpty()) return
+        val playlistId = repository.createPlaylist(trimmedName)
+        repository.addSongToPlaylist(playlistId, song)
+    }
+
+    suspend fun importCsvAsNewPlaylist(
+        playlistName: String,
+        songs: List<Song>,
+        failedRows: Int
+    ): com.musica.app.data.local.CsvImportSummary {
+        val playlistId = repository.createPlaylist(playlistName)
+        return repository.addSongsToPlaylistWithStats(playlistId, songs, failedRows)
+    }
+
+    suspend fun importCsvIntoPlaylist(
+        playlistId: Long,
+        songs: List<Song>,
+        failedRows: Int
+    ): com.musica.app.data.local.CsvImportSummary {
+        return repository.addSongsToPlaylistWithStats(playlistId, songs, failedRows)
     }
 
     fun deletePlaylist(playlistId: Long) {

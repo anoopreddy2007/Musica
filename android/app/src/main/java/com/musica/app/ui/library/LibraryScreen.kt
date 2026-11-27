@@ -1,5 +1,9 @@
 package com.musica.app.ui.library
 
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -25,6 +29,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.ArtTrack
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MoreVert
@@ -32,24 +37,40 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QueryStats
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 
-import com.musica.app.data.local.DatabaseProvider
-import com.musica.app.data.repository.LibraryRepository
+import com.musica.app.data.local.CsvHelper
+import com.musica.app.data.local.CsvImportSummary
+import com.musica.app.data.local.CsvParseResult
+import com.musica.app.data.local.PlaylistEntity
+import com.musica.app.navigation.Screen
+import kotlinx.coroutines.launch
 
 private data class LibraryAction(
     val title: String,
@@ -81,25 +102,41 @@ private val actions = listOf(
 
 @Composable
 fun LibraryScreen(
-    navController: NavController
+    navController: NavController,
+    libraryViewModel: LibraryViewModel
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val playlists by libraryViewModel.playlists.collectAsStateWithLifecycle()
 
-    val context = androidx.compose.ui.platform.LocalContext.current
+    var showCreateDialog by remember { mutableStateOf(false) }
+    var createName by remember { mutableStateOf("") }
 
-    val database = DatabaseProvider.getDatabase(context)
+    var renameTarget by remember { mutableStateOf<PlaylistEntity?>(null) }
+    var renameText by remember { mutableStateOf("") }
 
-    val repository = LibraryRepository(
-        likedSongDao = database.likedSongDao(),
-        historyDao = database.historyDao(),
-        playlistDao = database.playlistDao(),
-        playlistSongDao = database.playlistSongDao()
-    )
+    var deleteTarget by remember { mutableStateOf<PlaylistEntity?>(null) }
 
-    val viewModel = androidx.lifecycle.viewmodel.compose.viewModel<LibraryViewModel>(
-        factory = LibraryViewModelFactory(repository)
-    )
+    var pendingCsvImport by remember { mutableStateOf<CsvParseResult?>(null) }
+    var importPlaylistName by remember { mutableStateOf("") }
+    var importSummary by remember { mutableStateOf<CsvImportSummary?>(null) }
 
-    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+    val csvImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        try {
+            val parsed = CsvHelper.parsePlaylistCsv(context, uri)
+            pendingCsvImport = parsed
+            importPlaylistName = "Imported Playlist"
+        } catch (e: Exception) {
+            Toast.makeText(
+                context,
+                "Import failed: ${e.message ?: "Invalid CSV"}",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -143,15 +180,35 @@ fun LibraryScreen(
                         fontWeight = FontWeight.Bold
                     )
 
-                    IconButton(
-                        onClick = { }
-                    ) {
+                    Row {
+                        IconButton(
+                            onClick = {
+                                csvImportLauncher.launch(
+                                    arrayOf(
+                                        "text/csv",
+                                        "text/comma-separated-values",
+                                        "application/csv",
+                                        "text/plain"
+                                    )
+                                )
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.FileUpload,
+                                contentDescription = "Import CSV playlist",
+                                tint = Color.White
+                            )
+                        }
 
-                        Icon(
-                            imageVector = Icons.Default.MoreVert,
-                            contentDescription = "Library options",
-                            tint = Color.White
-                        )
+                        IconButton(
+                            onClick = { navController.navigate(Screen.Settings.route) }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Settings,
+                                contentDescription = "Settings",
+                                tint = Color.White
+                            )
+                        }
                     }
                 }
             }
@@ -251,9 +308,8 @@ fun LibraryScreen(
 
                     IconButton(
                         onClick = {
-                            viewModel.createPlaylist(
-                                "New Playlist"
-                            )
+                            createName = ""
+                            showCreateDialog = true
                         }
                     ) {
 
@@ -277,9 +333,8 @@ fun LibraryScreen(
 
                     EmptyPlaylistCard(
                         onClick = {
-                            viewModel.createPlaylist(
-                                "New Playlist"
-                            )
+                            createName = ""
+                            showCreateDialog = true
                         }
                     )
                 }
@@ -297,10 +352,16 @@ fun LibraryScreen(
                         playlistId = playlist.id,
                         playlistName = playlist.name,
                         onClick = {
-
                             navController.navigate(
                                 "playlist/${playlist.id}"
                             )
+                        },
+                        onRename = {
+                            renameTarget = playlist
+                            renameText = playlist.name
+                        },
+                        onDelete = {
+                            deleteTarget = playlist
                         }
                     )
                 }
@@ -330,19 +391,161 @@ fun LibraryScreen(
                 )
             }
         }
+    }
 
-        // ==========================================
-        // MINI PLAYER
-        // ==========================================
-
-        LibraryMiniPlayer(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(
-                    start = 10.dp,
-                    end = 10.dp,
-                    bottom = 8.dp
+    if (showCreateDialog) {
+        AlertDialog(
+            onDismissRequest = { showCreateDialog = false },
+            title = { Text("Create playlist") },
+            text = {
+                OutlinedTextField(
+                    value = createName,
+                    onValueChange = { if (it.length <= 80) createName = it },
+                    label = { Text("Playlist name (1–80 chars)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
                 )
+            },
+            confirmButton = {
+                Button(
+                    enabled = createName.trim().isNotEmpty(),
+                    onClick = {
+                        libraryViewModel.createPlaylist(createName.trim())
+                        showCreateDialog = false
+                    }
+                ) {
+                    Text("Create")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreateDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    renameTarget?.let { playlist ->
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            title = { Text("Rename playlist") },
+            text = {
+                OutlinedTextField(
+                    value = renameText,
+                    onValueChange = { if (it.length <= 80) renameText = it },
+                    label = { Text("Playlist name (1–80 chars)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = renameText.trim().isNotEmpty(),
+                    onClick = {
+                        libraryViewModel.renamePlaylist(playlist.id, renameText.trim())
+                        renameTarget = null
+                    }
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameTarget = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    deleteTarget?.let { playlist ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("Delete playlist?") },
+            text = { Text("\"${playlist.name}\" will be permanently deleted.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        libraryViewModel.deletePlaylist(playlist.id)
+                        deleteTarget = null
+                    }
+                ) {
+                    Text("Delete", color = Color(0xFFFF6B6B))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    pendingCsvImport?.let { parsed ->
+        AlertDialog(
+            onDismissRequest = { pendingCsvImport = null },
+            title = { Text("Import CSV as playlist") },
+            text = {
+                Column {
+                    Text("Found ${parsed.songs.size} valid songs (${parsed.failedRows} invalid rows).")
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = importPlaylistName,
+                        onValueChange = { if (it.length <= 80) importPlaylistName = it },
+                        label = { Text("Playlist name (1–80 chars)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = importPlaylistName.trim().isNotEmpty(),
+                    onClick = {
+                        val name = importPlaylistName.trim()
+                        pendingCsvImport = null
+                        scope.launch {
+                            try {
+                                val summary = libraryViewModel.importCsvAsNewPlaylist(
+                                    playlistName = name,
+                                    songs = parsed.songs,
+                                    failedRows = parsed.failedRows
+                                )
+                                importSummary = summary
+                            } catch (e: Exception) {
+                                Toast.makeText(
+                                    context,
+                                    e.message ?: "Import failed",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
+                    }
+                ) {
+                    Text("Import")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingCsvImport = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    importSummary?.let { summary ->
+        AlertDialog(
+            onDismissRequest = { importSummary = null },
+            title = { Text("CSV Import Complete") },
+            text = {
+                Text(
+                    "Added: ${summary.added}\nSkipped (duplicates/limit): ${summary.skipped}\nFailed (missing videoId): ${summary.failed}"
+                )
+            },
+            confirmButton = {
+                Button(onClick = { importSummary = null }) {
+                    Text("OK")
+                }
+            }
         )
     }
 }
@@ -405,6 +608,7 @@ private fun LibraryActionCard(
     }
 }
 
+
 // =====================================================
 // TAB
 // =====================================================
@@ -458,8 +662,11 @@ private fun LibraryTab(
 private fun PlaylistRow(
     playlistId: Long,
     playlistName: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit
 ) {
+    var showMenu by remember { mutableStateOf(false) }
 
     Row(
         modifier = Modifier
@@ -533,23 +740,40 @@ private fun PlaylistRow(
             )
         }
 
-        IconButton(
-            onClick = { }
-        ) {
+        Box {
+            IconButton(
+                onClick = { showMenu = true }
+            ) {
+                Icon(
+                    imageVector = Icons.Default.MoreVert,
+                    contentDescription = "Playlist options",
+                    tint = Color.LightGray
+                )
+            }
 
-            Icon(
-                imageVector =
-                    Icons.Default.MoreVert,
-
-                contentDescription =
-                    "Playlist options",
-
-                tint =
-                    Color.LightGray
-            )
+            DropdownMenu(
+                expanded = showMenu,
+                onDismissRequest = { showMenu = false }
+            ) {
+                DropdownMenuItem(
+                    text = { Text("Rename") },
+                    onClick = {
+                        showMenu = false
+                        onRename()
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text("Delete", color = Color(0xFFFF6B6B)) },
+                    onClick = {
+                        showMenu = false
+                        onDelete()
+                    }
+                )
+            }
         }
     }
 }
+
 
 // =====================================================
 // EMPTY PLAYLIST
@@ -678,6 +902,7 @@ private fun MusicCategoryGrid(
         }
     }
 }
+
 
 // =====================================================
 // MUSIC CATEGORY
@@ -826,3 +1051,4 @@ private fun LibraryMiniPlayer(
         }
     }
 }
+

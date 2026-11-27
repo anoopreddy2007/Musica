@@ -48,4 +48,9 @@ sealed class Screen(
         route = "playlist/{playlistId}",
         title = "Playlist"
     )
+
+    data object Settings : Screen(
+        route = "settings",
+        title = "Settings"
+    )
 }
