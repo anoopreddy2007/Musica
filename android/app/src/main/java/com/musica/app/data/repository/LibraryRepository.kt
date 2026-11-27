@@ -89,11 +89,21 @@ class LibraryRepository(
     }
 
     suspend fun createPlaylist(name: String): Long {
+        val count = playlistDao.count()
+        if (count >= 100) {
+            throw IllegalStateException("Maximum of 100 playlists reached")
+        }
+        val clean = name.trim().take(80)
         return playlistDao.insert(
-            PlaylistEntity(
-                name = name.trim()
-            )
+            PlaylistEntity(name = clean)
         )
+    }
+
+    suspend fun renamePlaylist(playlistId: Long, newName: String) {
+        val clean = newName.trim().take(80)
+        if (clean.isNotEmpty()) {
+            playlistDao.rename(playlistId, clean)
+        }
     }
 
     suspend fun deletePlaylist(playlistId: Long) {
@@ -103,7 +113,15 @@ class LibraryRepository(
     suspend fun addSongToPlaylist(
         playlistId: Long,
         song: Song
-    ) {
+    ): Boolean {
+        val currentCount = playlistSongDao.countInPlaylist(playlistId)
+        if (currentCount >= 500) {
+            return false
+        }
+        val existingIds = playlistSongDao.getVideoIds(playlistId).toSet()
+        if (song.videoId in existingIds) {
+            return false
+        }
         playlistSongDao.insert(
             PlaylistSongEntity(
                 playlistId = playlistId,
@@ -114,6 +132,45 @@ class LibraryRepository(
                 duration = song.duration,
                 thumbnail = song.thumbnail
             )
+        )
+        return true
+    }
+
+    suspend fun addSongsToPlaylistWithStats(
+        playlistId: Long,
+        songs: List<Song>,
+        failedRows: Int
+    ): com.musica.app.data.local.CsvImportSummary {
+        var added = 0
+        var skipped = 0
+        val existingIds = playlistSongDao.getVideoIds(playlistId).toMutableSet()
+        var currentCount = existingIds.size
+
+        for (song in songs) {
+            if (currentCount >= 500 || song.videoId in existingIds) {
+                skipped++
+                continue
+            }
+            playlistSongDao.insert(
+                PlaylistSongEntity(
+                    playlistId = playlistId,
+                    videoId = song.videoId,
+                    title = song.title,
+                    artists = song.artists.joinToString(", "),
+                    album = song.album,
+                    duration = song.duration,
+                    thumbnail = song.thumbnail
+                )
+            )
+            existingIds.add(song.videoId)
+            currentCount++
+            added++
+        }
+
+        return com.musica.app.data.local.CsvImportSummary(
+            added = added,
+            skipped = skipped,
+            failed = failedRows
         )
     }
 

@@ -1,6 +1,11 @@
 package com.musica.app.ui.playlist
 
-import androidx.compose.foundation.shape.RoundedCornerShape
+import android.net.Uri
+import android.widget.Toast
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,97 +22,258 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+
 import androidx.lifecycle.viewmodel.compose.viewModel
+
 import androidx.navigation.NavController
+
 import coil.compose.AsyncImage
 
-import androidx.compose.ui.platform.LocalContext
+import com.musica.app.data.local.CsvHelper
 import com.musica.app.data.local.DatabaseProvider
+import com.musica.app.data.model.Song
 import com.musica.app.data.repository.LibraryRepository
+import com.musica.app.navigation.Screen
 import com.musica.app.ui.library.LibraryViewModel
 import com.musica.app.ui.library.LibraryViewModelFactory
+import com.musica.app.ui.player.PlaybackViewModel
+import kotlinx.coroutines.launch
+
+import java.io.BufferedReader
+import java.io.InputStreamReader
+
+
+// =====================================================
+// PLAYLIST SCREEN
+// =====================================================
 
 @Composable
 fun PlaylistScreen(
     playlistId: Long,
-    navController: NavController
+    navController: NavController,
+    libraryViewModel: LibraryViewModel,
+    playbackViewModel: PlaybackViewModel
 ) {
 
     val context = LocalContext.current
 
-    val database =
-        DatabaseProvider.getDatabase(context)
+    val viewModel = libraryViewModel
 
-    val repository =
-        LibraryRepository(
-            likedSongDao = database.likedSongDao(),
-            historyDao = database.historyDao(),
-            playlistDao = database.playlistDao(),
-            playlistSongDao = database.playlistSongDao()
-        )
+    // =====================================================
+    // PLAYLISTS
+    // =====================================================
 
-    val viewModel: LibraryViewModel = viewModel(
-        factory = LibraryViewModelFactory(
-            repository
-        )
-    )
-
-    val playlists by viewModel.playlists.collectAsState()
+    val playlists by
+        viewModel.playlists.collectAsState()
 
     val playlist =
         playlists.firstOrNull {
             it.id == playlistId
         }
 
-    val songs by viewModel
-        .getPlaylistSongs(playlistId)
-        .collectAsState(initial = emptyList())
+    // =====================================================
+    // PLAYLIST SONGS
+    // =====================================================
+
+    val songs by
+        viewModel
+            .getPlaylistSongs(playlistId)
+            .collectAsState(
+                initial = emptyList()
+            )
+
+    // =====================================================
+    // DELETE DIALOG
+    // =====================================================
 
     var showDeleteDialog by remember {
         mutableStateOf(false)
     }
 
-    // ==========================================
-    // PLAYLIST NO LONGER EXISTS
-    // ==========================================
+    // =====================================================
+    // IMPORT STATUS
+    // =====================================================
+
+    var importStatus by remember {
+        mutableStateOf<String?>(null)
+    }
+
+    // =====================================================
+    // EXPORT CSV
+    // =====================================================
+
+    val exportLauncher =
+        rememberLauncherForActivityResult(
+            contract =
+                ActivityResultContracts.CreateDocument(
+                    "text/csv"
+                )
+        ) { uri: Uri? ->
+
+            if (uri == null) {
+                return@rememberLauncherForActivityResult
+            }
+
+            try {
+
+                val csv = buildPlaylistCsv(
+                    songs.map { playlistSong ->
+                        Song(
+                            videoId = playlistSong.videoId,
+                            title = playlistSong.title,
+                            artists = playlistSong.artists.split(",").map { it.trim() }.filter { it.isNotBlank() },
+                            album = playlistSong.album,
+                            duration = playlistSong.duration,
+                            thumbnail = playlistSong.thumbnail
+                        )
+                    }
+                )
+
+                context
+                    .contentResolver
+                    .openOutputStream(uri)
+                    ?.bufferedWriter()
+                    ?.use { writer ->
+
+                        writer.write(csv)
+                    }
+
+                Toast.makeText(
+                    context,
+                    "Playlist exported successfully",
+                    Toast.LENGTH_SHORT
+                ).show()
+
+            } catch (exception: Exception) {
+
+                Toast.makeText(
+                    context,
+                    "Export failed: ${exception.message ?: "Unknown error"}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+
+    // =====================================================
+    // IMPORT CSV
+    // =====================================================
+
+    val importLauncher =
+        rememberLauncherForActivityResult(
+            contract =
+                ActivityResultContracts.OpenDocument()
+        ) { uri: Uri? ->
+
+            if (uri == null) {
+                return@rememberLauncherForActivityResult
+            }
+
+            try {
+
+                val result =
+                    importPlaylistCsv(
+                        context = context,
+                        uri = uri
+                    )
+
+                // -----------------------------------------
+                // ADD VALID SONGS TO CURRENT PLAYLIST
+                // -----------------------------------------
+
+                result.songs.forEach { song ->
+
+                    viewModel.addSongToPlaylist(
+                        playlistId = playlistId,
+                        song = song
+                    )
+                }
+
+                val message =
+                    if (result.songs.isEmpty()) {
+
+                        "No valid songs found"
+
+                    } else {
+
+                        "Imported ${result.songs.size} songs" +
+                            if (result.skipped > 0) {
+                                ", skipped ${result.skipped}"
+                            } else {
+                                ""
+                            }
+                    }
+
+                importStatus = message
+
+                Toast.makeText(
+                    context,
+                    message,
+                    Toast.LENGTH_LONG
+                ).show()
+
+            } catch (exception: Exception) {
+
+                val message =
+                    "Import failed: ${
+                        exception.message
+                            ?: "Invalid CSV"
+                    }"
+
+                importStatus = message
+
+                Toast.makeText(
+                    context,
+                    message,
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+
+    // =====================================================
+    // PLAYLIST NOT FOUND
+    // =====================================================
 
     if (playlist == null) {
 
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black),
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black),
 
-            contentAlignment = Alignment.Center
+            contentAlignment =
+                Alignment.Center
         ) {
 
             Column(
@@ -128,17 +294,21 @@ fun PlaylistScreen(
                 )
 
                 Spacer(
-                    modifier = Modifier.height(12.dp)
+                    modifier =
+                        Modifier.height(12.dp)
                 )
 
                 Text(
                     text = "Playlist not found",
+
                     color = Color.White,
+
                     fontSize = 18.sp
                 )
 
                 Spacer(
-                    modifier = Modifier.height(12.dp)
+                    modifier =
+                        Modifier.height(12.dp)
                 )
 
                 TextButton(
@@ -157,14 +327,20 @@ fun PlaylistScreen(
         return
     }
 
+    // =====================================================
+    // MAIN SCREEN
+    // =====================================================
+
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black)
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black)
     ) {
 
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier =
+                Modifier.fillMaxSize(),
 
             contentPadding =
                 PaddingValues(
@@ -172,9 +348,9 @@ fun PlaylistScreen(
                 )
         ) {
 
-            // ==========================================
+            // =================================================
             // HEADER
-            // ==========================================
+            // =================================================
 
             item {
 
@@ -195,31 +371,112 @@ fun PlaylistScreen(
                 )
             }
 
-            // ==========================================
+            // =================================================
             // ACTIONS
-            // ==========================================
+            // =================================================
 
             item {
 
                 PlaylistActions(
-                    hasSongs = songs.isNotEmpty()
+                    hasSongs =
+                        songs.isNotEmpty(),
+
+                    onPlayAll = {
+                        val playable = songs.map { playlistSong ->
+                            Song(
+                                videoId = playlistSong.videoId,
+                                title = playlistSong.title,
+                                artists = playlistSong.artists.split(",").map { it.trim() }.filter { it.isNotBlank() },
+                                album = playlistSong.album,
+                                duration = playlistSong.duration,
+                                thumbnail = playlistSong.thumbnail
+                            )
+                        }
+                        playbackViewModel.playSongs(playable, shuffle = false)
+                        navController.navigate(Screen.NowPlaying.route)
+                    },
+
+                    onShuffle = {
+                        val playable = songs.map { playlistSong ->
+                            Song(
+                                videoId = playlistSong.videoId,
+                                title = playlistSong.title,
+                                artists = playlistSong.artists.split(",").map { it.trim() }.filter { it.isNotBlank() },
+                                album = playlistSong.album,
+                                duration = playlistSong.duration,
+                                thumbnail = playlistSong.thumbnail
+                            )
+                        }
+                        playbackViewModel.playSongs(playable, shuffle = true)
+                        navController.navigate(Screen.NowPlaying.route)
+                    },
+
+                    onExport = {
+
+                        val filename =
+                            sanitizeFilename(
+                                playlist.name
+                            ) + ".csv"
+
+                        exportLauncher.launch(
+                            filename
+                        )
+                    },
+
+                    onImport = {
+
+                        importLauncher.launch(
+                            arrayOf(
+                                "text/csv",
+                                "text/comma-separated-values",
+                                "application/csv",
+                                "text/plain"
+                            )
+                        )
+                    }
                 )
             }
 
-            // ==========================================
+            // =================================================
+            // IMPORT STATUS
+            // =================================================
+
+            if (!importStatus.isNullOrBlank()) {
+
+                item {
+
+                    Text(
+                        text =
+                            importStatus!!,
+
+                        modifier =
+                            Modifier.padding(
+                                horizontal = 16.dp,
+                                vertical = 4.dp
+                            ),
+
+                        color = Color.Gray,
+
+                        fontSize = 12.sp
+                    )
+                }
+            }
+
+            // =================================================
             // SONG HEADER
-            // ==========================================
+            // =================================================
 
             item {
 
                 Text(
                     text = "Songs",
 
-                    modifier = Modifier.padding(
-                        start = 16.dp,
-                        top = 10.dp,
-                        bottom = 8.dp
-                    ),
+                    modifier =
+                        Modifier.padding(
+                            start = 16.dp,
+                            top = 10.dp,
+                            bottom = 8.dp
+                        ),
 
                     color = Color.White,
 
@@ -230,9 +487,9 @@ fun PlaylistScreen(
                 )
             }
 
-            // ==========================================
+            // =================================================
             // EMPTY PLAYLIST
-            // ==========================================
+            // =================================================
 
             if (songs.isEmpty()) {
 
@@ -240,32 +497,45 @@ fun PlaylistScreen(
 
                     EmptyPlaylist(
                         onAddSongs = {
-                            // Search/add-song flow
-                            // will be connected later.
+                            navController.navigate(Screen.Search.route)
                         }
                     )
                 }
 
             } else {
 
-                // ==========================================
+                // =================================================
                 // SONGS
-                // ==========================================
+                // =================================================
 
                 itemsIndexed(
                     items = songs,
+
                     key = { _, song ->
                         song.videoId
                     }
+
                 ) { index, song ->
 
                     PlaylistSongRow(
-                        index = index + 1,
-                        title = song.title,
-                        artists = song.artists,
-                        album = song.album,
-                        duration = song.duration,
-                        thumbnail = song.thumbnail,
+                        index =
+                            index + 1,
+
+                        title =
+                            song.title,
+
+                        artists =
+                            song.artists,
+
+                        album =
+                            song.album,
+
+                        duration =
+                            song.duration,
+
+                        thumbnail =
+                            song.thumbnail,
+
                         onRemove = {
 
                             viewModel.removeSongFromPlaylist(
@@ -279,42 +549,25 @@ fun PlaylistScreen(
                     )
                 }
 
-                // ==========================================
+                // =================================================
                 // ADD SONG
-                // ==========================================
+                // =================================================
 
                 item {
 
                     AddSongsRow(
                         onClick = {
-                            // Search/add-song flow
-                            // will be connected later.
+                            navController.navigate(Screen.Search.route)
                         }
                     )
                 }
             }
         }
-
-        // ==========================================
-        // MINI PLAYER
-        // ==========================================
-
-        PlaylistMiniPlayer(
-            modifier = Modifier
-                .align(
-                    Alignment.BottomCenter
-                )
-                .padding(
-                    start = 10.dp,
-                    end = 10.dp,
-                    bottom = 8.dp
-                )
-        )
     }
 
-    // ==========================================
+    // =====================================================
     // DELETE CONFIRMATION
-    // ==========================================
+    // =====================================================
 
     if (showDeleteDialog) {
 
@@ -356,7 +609,9 @@ fun PlaylistScreen(
 
                     Text(
                         text = "Delete",
-                        color = Color(0xFFFF6B6B)
+
+                        color =
+                            Color(0xFFFF6B6B)
                     )
                 }
             },
@@ -378,6 +633,543 @@ fun PlaylistScreen(
     }
 }
 
+
+// =====================================================
+// CSV EXPORT
+// =====================================================
+
+private fun buildPlaylistCsv(
+    songs: List<Song>
+): String {
+
+    val builder =
+        StringBuilder()
+
+    // -----------------------------------------
+    // HEADER
+    // -----------------------------------------
+
+    builder.append(
+        "title,artists,album,duration,videoId,thumbnail"
+    )
+
+    builder.append('\n')
+
+    // -----------------------------------------
+    // SONGS
+    // -----------------------------------------
+
+    songs.forEach { song ->
+
+        builder.append(
+            csvEscape(song.title)
+        )
+
+        builder.append(',')
+
+        builder.append(
+            csvEscape(
+                song.artists.joinToString(", ")
+            )
+        )
+
+        builder.append(',')
+
+        builder.append(
+            csvEscape(
+                song.album ?: ""
+            )
+        )
+
+        builder.append(',')
+
+        builder.append(
+            csvEscape(
+                song.duration ?: ""
+            )
+        )
+
+        builder.append(',')
+
+        builder.append(
+            csvEscape(
+                song.videoId
+            )
+        )
+
+        builder.append(',')
+
+        builder.append(
+            csvEscape(
+                song.thumbnail ?: ""
+            )
+        )
+
+        builder.append('\n')
+    }
+
+    return builder.toString()
+}
+
+
+// =====================================================
+// CSV ESCAPE
+// =====================================================
+
+private fun csvEscape(
+    value: String
+): String {
+
+    val escaped =
+        value.replace(
+            "\"",
+            "\"\""
+        )
+
+    return if (
+        escaped.contains(',') ||
+        escaped.contains('"') ||
+        escaped.contains('\n') ||
+        escaped.contains('\r')
+    ) {
+
+        "\"$escaped\""
+
+    } else {
+
+        escaped
+    }
+}
+
+
+// =====================================================
+// CSV IMPORT RESULT
+// =====================================================
+
+private data class CsvImportResult(
+    val songs: List<Song>,
+    val skipped: Int
+)
+
+
+// =====================================================
+// CSV IMPORT
+// =====================================================
+
+private fun importPlaylistCsv(
+    context: android.content.Context,
+    uri: Uri
+): CsvImportResult {
+
+    val lines =
+        context
+            .contentResolver
+            .openInputStream(uri)
+            ?.use { inputStream ->
+
+                BufferedReader(
+                    InputStreamReader(
+                        inputStream
+                    )
+                ).readLines()
+
+            }
+            ?: throw Exception(
+                "Unable to read CSV file"
+            )
+
+    if (lines.isEmpty()) {
+
+        throw Exception(
+            "CSV file is empty"
+        )
+    }
+
+    // =================================================
+    // HEADER
+    // =================================================
+
+    val header =
+        parseCsvLine(
+            lines.first()
+        ).map {
+            it.trim()
+        }
+
+    // =================================================
+    // COLUMN INDEXES
+    // =================================================
+
+    val videoIdIndex =
+        findColumn(
+            header,
+            "videoId"
+        )
+
+    if (videoIdIndex == -1) {
+
+        throw Exception(
+            "Required videoId column is missing"
+        )
+    }
+
+    val titleIndex =
+        findColumn(
+            header,
+            "title"
+        )
+
+    val artistsIndex =
+        findColumn(
+            header,
+            "artists"
+        )
+
+    val albumIndex =
+        findColumn(
+            header,
+            "album"
+        )
+
+    val durationIndex =
+        findColumn(
+            header,
+            "duration"
+        )
+
+    val thumbnailIndex =
+        findColumn(
+            header,
+            "thumbnail"
+        )
+
+    // =================================================
+    // PARSE SONGS
+    // =================================================
+
+    val importedSongs =
+        mutableListOf<Song>()
+
+    var skipped = 0
+
+    lines
+        .drop(1)
+        .forEach { line ->
+
+            // Empty row
+            if (line.isBlank()) {
+                return@forEach
+            }
+
+            try {
+
+                val columns =
+                    parseCsvLine(line)
+
+                // -----------------------------------------
+                // VIDEO ID
+                // -----------------------------------------
+
+                val videoId =
+                    getColumn(
+                        columns,
+                        videoIdIndex
+                    )
+                        ?.trim()
+                        ?: ""
+
+                // videoId is mandatory
+                if (videoId.isBlank()) {
+
+                    skipped++
+
+                    return@forEach
+                }
+
+                // -----------------------------------------
+                // TITLE
+                // -----------------------------------------
+
+                val title =
+                    getColumn(
+                        columns,
+                        titleIndex
+                    )
+                        ?.trim()
+                        ?.takeIf {
+                            it.isNotBlank()
+                        }
+                        ?: "Unknown title"
+
+                // -----------------------------------------
+                // ARTISTS
+                // -----------------------------------------
+
+                val artistsText =
+                    getColumn(
+                        columns,
+                        artistsIndex
+                    )
+                        ?.trim()
+                        ?: ""
+
+                val artists =
+                    if (artistsText.isBlank()) {
+
+                        emptyList()
+
+                    } else {
+
+                        artistsText
+                            .split(",")
+                            .map {
+                                it.trim()
+                            }
+                            .filter {
+                                it.isNotBlank()
+                            }
+                    }
+
+                // -----------------------------------------
+                // ALBUM
+                // -----------------------------------------
+
+                val album =
+                    getColumn(
+                        columns,
+                        albumIndex
+                    )
+                        ?.trim()
+                        ?.takeIf {
+                            it.isNotBlank()
+                        }
+
+                // -----------------------------------------
+                // DURATION
+                // -----------------------------------------
+
+                val duration =
+                    getColumn(
+                        columns,
+                        durationIndex
+                    )
+                        ?.trim()
+                        ?.takeIf {
+                            it.isNotBlank()
+                        }
+
+                // -----------------------------------------
+                // THUMBNAIL
+                // -----------------------------------------
+
+                val thumbnail =
+                    getColumn(
+                        columns,
+                        thumbnailIndex
+                    )
+                        ?.trim()
+                        ?.takeIf {
+                            it.isNotBlank()
+                        }
+
+                // -----------------------------------------
+                // CREATE SONG
+                // -----------------------------------------
+
+                importedSongs.add(
+                    Song(
+                        videoId =
+                            videoId,
+
+                        title =
+                            title,
+
+                        artists =
+                            artists,
+
+                        album =
+                            album,
+
+                        duration =
+                            duration,
+
+                        thumbnail =
+                            thumbnail
+                    )
+                )
+
+            } catch (
+                exception: Exception
+            ) {
+
+                skipped++
+            }
+        }
+
+    return CsvImportResult(
+        songs =
+            importedSongs,
+
+        skipped =
+            skipped
+    )
+}
+
+
+// =====================================================
+// FIND CSV COLUMN
+// =====================================================
+
+private fun findColumn(
+    header: List<String>,
+    name: String
+): Int {
+
+    return header.indexOfFirst {
+        it.equals(
+            name,
+            ignoreCase = true
+        )
+    }
+}
+
+
+// =====================================================
+// GET CSV COLUMN
+// =====================================================
+
+private fun getColumn(
+    columns: List<String>,
+    index: Int
+): String? {
+
+    if (index < 0) {
+        return null
+    }
+
+    if (index >= columns.size) {
+        return null
+    }
+
+    return columns[index]
+}
+
+
+// =====================================================
+// CSV PARSER
+// =====================================================
+
+private fun parseCsvLine(
+    line: String
+): List<String> {
+
+    val result =
+        mutableListOf<String>()
+
+    val current =
+        StringBuilder()
+
+    var insideQuotes =
+        false
+
+    var index =
+        0
+
+    while (index < line.length) {
+
+        val character =
+            line[index]
+
+        when {
+
+            // -----------------------------------------
+            // QUOTE
+            // -----------------------------------------
+
+            character == '"' -> {
+
+                if (
+                    insideQuotes &&
+                    index + 1 < line.length &&
+                    line[index + 1] == '"'
+                ) {
+
+                    current.append('"')
+
+                    index++
+
+                } else {
+
+                    insideQuotes =
+                        !insideQuotes
+                }
+            }
+
+            // -----------------------------------------
+            // COMMA
+            // -----------------------------------------
+
+            character == ',' &&
+                !insideQuotes -> {
+
+                result.add(
+                    current.toString()
+                )
+
+                current.clear()
+            }
+
+            // -----------------------------------------
+            // NORMAL CHARACTER
+            // -----------------------------------------
+
+            else -> {
+
+                current.append(
+                    character
+                )
+            }
+        }
+
+        index++
+    }
+
+    // -----------------------------------------
+    // LAST COLUMN
+    // -----------------------------------------
+
+    result.add(
+        current.toString()
+    )
+
+    return result
+}
+
+
+// =====================================================
+// SAFE FILE NAME
+// =====================================================
+
+private fun sanitizeFilename(
+    name: String
+): String {
+
+    val sanitized =
+        name
+            .replace(
+                Regex("[\\\\/:*?\"<>|]"),
+                "_"
+            )
+            .trim()
+
+    return if (sanitized.isBlank()) {
+        "playlist"
+    } else {
+        sanitized
+    }
+}
+
+
 // =====================================================
 // HEADER
 // =====================================================
@@ -393,17 +1185,19 @@ private fun PlaylistHeader(
     Column {
 
         Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(300.dp)
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .height(300.dp)
         ) {
 
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Color(0xFF181818)
-                    ),
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Color(0xFF181818)
+                        ),
 
                 contentAlignment =
                     Alignment.Center
@@ -413,21 +1207,30 @@ private fun PlaylistHeader(
                     imageVector =
                         Icons.Default.LibraryMusic,
 
-                    contentDescription = null,
+                    contentDescription =
+                        null,
 
-                    tint = Color.DarkGray,
+                    tint =
+                        Color.DarkGray,
 
                     modifier =
                         Modifier.size(90.dp)
                 )
             }
 
+            // -----------------------------------------
+            // BACK
+            // -----------------------------------------
+
             IconButton(
                 onClick = onBack,
 
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(10.dp)
+                modifier =
+                    Modifier
+                        .align(
+                            Alignment.TopStart
+                        )
+                        .padding(10.dp)
             ) {
 
                 Icon(
@@ -437,19 +1240,27 @@ private fun PlaylistHeader(
                     contentDescription =
                         "Back",
 
-                    tint = Color.White,
+                    tint =
+                        Color.White,
 
                     modifier =
                         Modifier.size(28.dp)
                 )
             }
 
+            // -----------------------------------------
+            // DELETE
+            // -----------------------------------------
+
             IconButton(
                 onClick = onDelete,
 
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(10.dp)
+                modifier =
+                    Modifier
+                        .align(
+                            Alignment.TopEnd
+                        )
+                        .padding(10.dp)
             ) {
 
                 Icon(
@@ -459,58 +1270,82 @@ private fun PlaylistHeader(
                     contentDescription =
                         "Delete playlist",
 
-                    tint = Color.White,
+                    tint =
+                        Color.White,
 
                     modifier =
                         Modifier.size(25.dp)
                 )
             }
 
+            // -----------------------------------------
+            // PLAYLIST INFO
+            // -----------------------------------------
+
             Column(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(20.dp)
+                modifier =
+                    Modifier
+                        .align(
+                            Alignment.BottomStart
+                        )
+                        .padding(20.dp)
             ) {
 
                 Text(
-                    text = playlistName,
+                    text =
+                        playlistName,
 
-                    color = Color.White,
+                    color =
+                        Color.White,
 
-                    fontSize = 30.sp,
+                    fontSize =
+                        30.sp,
 
                     fontWeight =
                         FontWeight.Bold
                 )
 
                 Spacer(
-                    modifier = Modifier.height(6.dp)
-                )
-
-                Text(
-                    text = "Your playlist",
-
-                    color = Color.LightGray,
-
-                    fontSize = 14.sp
-                )
-
-                Spacer(
-                    modifier = Modifier.height(3.dp)
+                    modifier =
+                        Modifier.height(6.dp)
                 )
 
                 Text(
                     text =
-                        "$songCount ${if (songCount == 1) "song" else "songs"}",
+                        "Your playlist",
 
-                    color = Color.Gray,
+                    color =
+                        Color.LightGray,
 
-                    fontSize = 13.sp
+                    fontSize =
+                        14.sp
+                )
+
+                Spacer(
+                    modifier =
+                        Modifier.height(3.dp)
+                )
+
+                Text(
+                    text =
+                        "$songCount ${
+                            if (songCount == 1)
+                                "song"
+                            else
+                                "songs"
+                        }",
+
+                    color =
+                        Color.Gray,
+
+                    fontSize =
+                        13.sp
                 )
             }
         }
     }
 }
+
 
 // =====================================================
 // ACTIONS
@@ -518,105 +1353,180 @@ private fun PlaylistHeader(
 
 @Composable
 private fun PlaylistActions(
-    hasSongs: Boolean
+    hasSongs: Boolean,
+    onPlayAll: () -> Unit,
+    onShuffle: () -> Unit,
+    onExport: () -> Unit,
+    onImport: () -> Unit
 ) {
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(
-                horizontal = 16.dp,
-                vertical = 16.dp
-            ),
-
-        verticalAlignment =
-            Alignment.CenterVertically
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(
+                    horizontal = 16.dp,
+                    vertical = 16.dp
+                )
     ) {
 
-        Row(
-            modifier = Modifier
-                .clip(
-                    androidx.compose.foundation.shape
-                        .RoundedCornerShape(25.dp)
-                )
-                .background(
-                    if (hasSongs)
-                        Color.White
-                    else
-                        Color(0xFF303030)
-                )
-                .clickable(enabled = hasSongs) { }
-                .padding(
-                    horizontal = 20.dp,
-                    vertical = 11.dp
-                ),
+        // =============================================
+        // PLAY / SHUFFLE
+        // =============================================
 
+        Row(
             verticalAlignment =
                 Alignment.CenterVertically
         ) {
 
-            Icon(
-                imageVector =
-                    Icons.Default.PlayArrow,
+            Row(
+                modifier =
+                    Modifier
+                        .clip(
+                            RoundedCornerShape(25.dp)
+                        )
+                        .background(
+                            if (hasSongs)
+                                Color.White
+                            else
+                                Color(0xFF303030)
+                        )
+                        .clickable(
+                            enabled = hasSongs
+                        ) {
+                            onPlayAll()
+                        }
+                        .padding(
+                            horizontal = 20.dp,
+                            vertical = 11.dp
+                        ),
 
-                contentDescription =
-                    "Play all",
+                verticalAlignment =
+                    Alignment.CenterVertically
+            ) {
 
-                tint =
-                    if (hasSongs)
-                        Color.Black
-                    else
-                        Color.Gray
-            )
+                Icon(
+                    imageVector =
+                        Icons.Default.PlayArrow,
+
+                    contentDescription =
+                        "Play all",
+
+                    tint =
+                        if (hasSongs)
+                            Color.Black
+                        else
+                            Color.Gray
+                )
+
+                Spacer(
+                    modifier =
+                        Modifier.width(7.dp)
+                )
+
+                Text(
+                    text =
+                        "Play all",
+
+                    color =
+                        if (hasSongs)
+                            Color.Black
+                        else
+                            Color.Gray,
+
+                    fontSize =
+                        14.sp,
+
+                    fontWeight =
+                        FontWeight.Bold
+                )
+            }
 
             Spacer(
-                modifier = Modifier.width(7.dp)
+                modifier =
+                    Modifier.width(10.dp)
             )
 
-            Text(
-                text = "Play all",
+            IconButton(
+                onClick = onShuffle,
 
-                color =
-                    if (hasSongs)
-                        Color.Black
-                    else
-                        Color.Gray,
+                enabled =
+                    hasSongs
+            ) {
 
-                fontSize = 14.sp,
+                Icon(
+                    imageVector =
+                        Icons.Default.Shuffle,
 
-                fontWeight =
-                    FontWeight.Bold
-            )
+                    contentDescription =
+                        "Shuffle",
+
+                    tint =
+                        if (hasSongs)
+                            Color.White
+                        else
+                            Color.DarkGray,
+
+                    modifier =
+                        Modifier.size(27.dp)
+                )
+            }
         }
 
         Spacer(
-            modifier = Modifier.width(10.dp)
+            modifier =
+                Modifier.height(4.dp)
         )
 
-        IconButton(
-            onClick = { },
-            enabled = hasSongs
+        // =============================================
+        // CSV ACTIONS
+        // =============================================
+
+        Row(
+            modifier =
+                Modifier.fillMaxWidth(),
+
+            horizontalArrangement =
+                Arrangement.Start
         ) {
 
-            Icon(
-                imageVector =
-                    Icons.Default.Shuffle,
+            TextButton(
+                onClick =
+                    onExport,
 
-                contentDescription =
-                    "Shuffle",
+                enabled =
+                    hasSongs
+            ) {
 
-                tint =
-                    if (hasSongs)
+                Text(
+                    text =
+                        "Export CSV",
+
+                    color =
+                        if (hasSongs)
+                            Color.White
+                        else
+                            Color.DarkGray
+                )
+            }
+
+            TextButton(
+                onClick =
+                    onImport
+            ) {
+
+                Text(
+                    text =
+                        "Import CSV",
+
+                    color =
                         Color.White
-                    else
-                        Color.DarkGray,
-
-                modifier =
-                    Modifier.size(27.dp)
-            )
+                )
+            }
         }
     }
 }
+
 
 // =====================================================
 // EMPTY PLAYLIST
@@ -628,12 +1538,13 @@ private fun EmptyPlaylist(
 ) {
 
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(
-                horizontal = 30.dp,
-                vertical = 45.dp
-            ),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(
+                    horizontal = 30.dp,
+                    vertical = 45.dp
+                ),
 
         horizontalAlignment =
             Alignment.CenterHorizontally
@@ -643,60 +1554,72 @@ private fun EmptyPlaylist(
             imageVector =
                 Icons.Default.MusicNote,
 
-            contentDescription = null,
+            contentDescription =
+                null,
 
-            tint = Color.DarkGray,
+            tint =
+                Color.DarkGray,
 
             modifier =
                 Modifier.size(55.dp)
         )
 
         Spacer(
-            modifier = Modifier.height(14.dp)
+            modifier =
+                Modifier.height(14.dp)
         )
 
         Text(
-            text = "No songs yet",
+            text =
+                "No songs yet",
 
-            color = Color.White,
+            color =
+                Color.White,
 
-            fontSize = 18.sp,
+            fontSize =
+                18.sp,
 
             fontWeight =
                 FontWeight.SemiBold
         )
 
         Spacer(
-            modifier = Modifier.height(6.dp)
+            modifier =
+                Modifier.height(6.dp)
         )
 
         Text(
             text =
                 "Add songs to start building this playlist.",
 
-            color = Color.Gray,
+            color =
+                Color.Gray,
 
-            fontSize = 13.sp
+            fontSize =
+                13.sp
         )
 
         Spacer(
-            modifier = Modifier.height(18.dp)
+            modifier =
+                Modifier.height(18.dp)
         )
 
         Row(
-            modifier = Modifier
-                .clip(
-                    androidx.compose.foundation.shape
-                        .RoundedCornerShape(22.dp)
-                )
-                .background(Color.White)
-                .clickable {
-                    onAddSongs()
-                }
-                .padding(
-                    horizontal = 18.dp,
-                    vertical = 10.dp
-                ),
+            modifier =
+                Modifier
+                    .clip(
+                        RoundedCornerShape(22.dp)
+                    )
+                    .background(
+                        Color.White
+                    )
+                    .clickable {
+                        onAddSongs()
+                    }
+                    .padding(
+                        horizontal = 18.dp,
+                        vertical = 10.dp
+                    ),
 
             verticalAlignment =
                 Alignment.CenterVertically
@@ -709,19 +1632,24 @@ private fun EmptyPlaylist(
                 contentDescription =
                     "Add songs",
 
-                tint = Color.Black
+                tint =
+                    Color.Black
             )
 
             Spacer(
-                modifier = Modifier.width(7.dp)
+                modifier =
+                    Modifier.width(7.dp)
             )
 
             Text(
-                text = "Add songs",
+                text =
+                    "Add songs",
 
-                color = Color.Black,
+                color =
+                    Color.Black,
 
-                fontSize = 14.sp,
+                fontSize =
+                    14.sp,
 
                 fontWeight =
                     FontWeight.Bold
@@ -729,6 +1657,7 @@ private fun EmptyPlaylist(
         }
     }
 }
+
 
 // =====================================================
 // SONG ROW
@@ -746,46 +1675,53 @@ private fun PlaylistSongRow(
 ) {
 
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(
-                horizontal = 16.dp,
-                vertical = 7.dp
-            ),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(
+                    horizontal = 16.dp,
+                    vertical = 7.dp
+                ),
 
         verticalAlignment =
             Alignment.CenterVertically
     ) {
 
         Text(
-            text = index.toString(),
+            text =
+                index.toString(),
 
-            color = Color.Gray,
+            color =
+                Color.Gray,
 
-            fontSize = 13.sp,
+            fontSize =
+                13.sp,
 
             modifier =
                 Modifier.width(24.dp)
         )
 
         AsyncImage(
-            model = thumbnail,
+            model =
+                thumbnail,
 
-            contentDescription = title,
+            contentDescription =
+                title,
 
-            modifier = Modifier
-                .size(58.dp)
-                .clip(
-                    androidx.compose.foundation.shape
-                        .RoundedCornerShape(7.dp)
-                ),
+            modifier =
+                Modifier
+                    .size(58.dp)
+                    .clip(
+                        RoundedCornerShape(7.dp)
+                    ),
 
             contentScale =
                 ContentScale.Crop
         )
 
         Spacer(
-            modifier = Modifier.width(12.dp)
+            modifier =
+                Modifier.width(12.dp)
         )
 
         Column(
@@ -794,23 +1730,28 @@ private fun PlaylistSongRow(
         ) {
 
             Text(
-                text = title,
+                text =
+                    title,
 
-                color = Color.White,
+                color =
+                    Color.White,
 
-                fontSize = 15.sp,
+                fontSize =
+                    15.sp,
 
                 fontWeight =
                     FontWeight.SemiBold,
 
-                maxLines = 1,
+                maxLines =
+                    1,
 
                 overflow =
                     TextOverflow.Ellipsis
             )
 
             Spacer(
-                modifier = Modifier.height(3.dp)
+                modifier =
+                    Modifier.height(3.dp)
             )
 
             Text(
@@ -820,11 +1761,14 @@ private fun PlaylistSongRow(
                     else
                         "$artists • $album",
 
-                color = Color.Gray,
+                color =
+                    Color.Gray,
 
-                fontSize = 12.sp,
+                fontSize =
+                    12.sp,
 
-                maxLines = 1,
+                maxLines =
+                    1,
 
                 overflow =
                     TextOverflow.Ellipsis
@@ -834,16 +1778,20 @@ private fun PlaylistSongRow(
         if (!duration.isNullOrBlank()) {
 
             Text(
-                text = duration,
+                text =
+                    duration,
 
-                color = Color.Gray,
+                color =
+                    Color.Gray,
 
-                fontSize = 12.sp
+                fontSize =
+                    12.sp
             )
         }
 
         IconButton(
-            onClick = onRemove
+            onClick =
+                onRemove
         ) {
 
             Icon(
@@ -860,6 +1808,7 @@ private fun PlaylistSongRow(
     }
 }
 
+
 // =====================================================
 // ADD SONGS
 // =====================================================
@@ -870,29 +1819,31 @@ private fun AddSongsRow(
 ) {
 
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable {
-                onClick()
-            }
-            .padding(
-                horizontal = 18.dp,
-                vertical = 18.dp
-            ),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clickable {
+                    onClick()
+                }
+                .padding(
+                    horizontal = 18.dp,
+                    vertical = 18.dp
+                ),
 
         verticalAlignment =
             Alignment.CenterVertically
     ) {
 
         Box(
-            modifier = Modifier
-                .size(50.dp)
-                .clip(
-                    RoundedCornerShape(10.dp)
-                )
-                .background(
-                    Color(0xFF181818)
-                ),
+            modifier =
+                Modifier
+                    .size(50.dp)
+                    .clip(
+                        RoundedCornerShape(10.dp)
+                    )
+                    .background(
+                        Color(0xFF181818)
+                    ),
 
             contentAlignment =
                 Alignment.Center
@@ -905,26 +1856,32 @@ private fun AddSongsRow(
                 contentDescription =
                     "Add songs",
 
-                tint = Color.White
+                tint =
+                    Color.White
             )
         }
 
         Spacer(
-            modifier = Modifier.width(14.dp)
+            modifier =
+                Modifier.width(14.dp)
         )
 
         Text(
-            text = "Add songs",
+            text =
+                "Add songs",
 
-            color = Color.White,
+            color =
+                Color.White,
 
-            fontSize = 15.sp,
+            fontSize =
+                15.sp,
 
             fontWeight =
                 FontWeight.Medium
         )
     }
 }
+
 
 // =====================================================
 // MINI PLAYER
@@ -936,32 +1893,34 @@ private fun PlaylistMiniPlayer(
 ) {
 
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(56.dp)
-            .clip(
-                RoundedCornerShape(12.dp)
-            )
-            .background(
-                Color(0xFF181818)
-            )
-            .padding(
-                horizontal = 10.dp
-            ),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .clip(
+                    RoundedCornerShape(12.dp)
+                )
+                .background(
+                    Color(0xFF181818)
+                )
+                .padding(
+                    horizontal = 10.dp
+                ),
 
         verticalAlignment =
             Alignment.CenterVertically
     ) {
 
         Box(
-            modifier = Modifier
-                .size(42.dp)
-                .clip(
-                    RoundedCornerShape(7.dp)
-                )
-                .background(
-                    Color(0xFF292929)
-                ),
+            modifier =
+                Modifier
+                    .size(42.dp)
+                    .clip(
+                        RoundedCornerShape(7.dp)
+                    )
+                    .background(
+                        Color(0xFF292929)
+                    ),
 
             contentAlignment =
                 Alignment.Center
@@ -971,14 +1930,17 @@ private fun PlaylistMiniPlayer(
                 imageVector =
                     Icons.Default.MusicNote,
 
-                contentDescription = null,
+                contentDescription =
+                    null,
 
-                tint = Color.LightGray
+                tint =
+                    Color.LightGray
             )
         }
 
         Spacer(
-            modifier = Modifier.width(10.dp)
+            modifier =
+                Modifier.width(10.dp)
         )
 
         Column(
@@ -987,11 +1949,14 @@ private fun PlaylistMiniPlayer(
         ) {
 
             Text(
-                text = "Nothing playing",
+                text =
+                    "Nothing playing",
 
-                color = Color.White,
+                color =
+                    Color.White,
 
-                fontSize = 14.sp,
+                fontSize =
+                    14.sp,
 
                 fontWeight =
                     FontWeight.SemiBold
@@ -1001,9 +1966,11 @@ private fun PlaylistMiniPlayer(
                 text =
                     "Choose a song to start listening",
 
-                color = Color.Gray,
+                color =
+                    Color.Gray,
 
-                fontSize = 11.sp
+                fontSize =
+                    11.sp
             )
         }
 
@@ -1018,7 +1985,8 @@ private fun PlaylistMiniPlayer(
                 contentDescription =
                     "Play",
 
-                tint = Color.White,
+                tint =
+                    Color.White,
 
                 modifier =
                     Modifier.size(30.dp)
