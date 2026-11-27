@@ -2,6 +2,7 @@ package com.musica.app.ui.player
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,11 +31,15 @@ import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -48,11 +54,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.Player
 import coil.compose.AsyncImage
@@ -62,33 +71,15 @@ import com.musica.app.data.repository.LibraryRepository
 import com.musica.app.ui.library.LibraryViewModel
 import com.musica.app.ui.library.LibraryViewModelFactory
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NowPlayingScreen(
+    playbackViewModel: PlaybackViewModel,
+    libraryViewModel: LibraryViewModel,
     onBack: () -> Unit
 ) {
-
-    // ==========================================================
-    // VIEWMODELS
-    // ==========================================================
-
-    val playbackViewModel: PlaybackViewModel = viewModel()
-
-    val context = androidx.compose.ui.platform.LocalContext.current
-
-    val database = DatabaseProvider.getDatabase(context)
-
-    val libraryRepository = LibraryRepository(
-        database.likedSongDao(),
-        database.historyDao(),
-        database.playlistDao(),
-        database.playlistSongDao()
-    )
-
-    val libraryViewModel: LibraryViewModel = viewModel(
-        factory = LibraryViewModelFactory(libraryRepository)
-    )
 
     // ==========================================================
     // PLAYBACK STATE
@@ -112,6 +103,10 @@ fun NowPlayingScreen(
     val shuffleEnabled by playbackViewModel.shuffleEnabled.collectAsState()
 
     val repeatMode by playbackViewModel.repeatMode.collectAsState()
+
+    val volume by playbackViewModel.volume.collectAsState()
+
+    val playbackError by playbackViewModel.error.collectAsState()
 
     // ==========================================================
     // LIKE STATE
@@ -138,6 +133,17 @@ fun NowPlayingScreen(
 
     var showQueue by remember {
         mutableStateOf(false)
+    }
+
+    // Queue drag-and-drop state.
+    val queueListState = rememberLazyListState()
+
+    var draggedIndex by remember {
+        mutableStateOf<Int?>(null)
+    }
+
+    var draggedOffset by remember {
+        mutableStateOf(0f)
     }
 
     // ==========================================================
@@ -617,6 +623,59 @@ fun NowPlayingScreen(
                     Alignment.CenterHorizontally
                 )
             )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // ==================================================
+            // VOLUME SLIDER
+            // ==================================================
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = if (volume <= 0.01f) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+                    contentDescription = "Volume",
+                    tint = Color.Gray,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Slider(
+                    value = volume,
+                    onValueChange = { playbackViewModel.setVolume(it) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            // ==================================================
+            // FRIENDLY PLAYBACK ERROR BANNER
+            // ==================================================
+
+            if (!playbackError.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF1F1616), RoundedCornerShape(12.dp))
+                        .padding(12.dp)
+                ) {
+                    Text(
+                        text = playbackError ?: "",
+                        color = Color(0xFFFFB4AB),
+                        fontSize = 13.sp
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(onClick = { playbackViewModel.retryCurrentSong() }) {
+                            Text("Retry")
+                        }
+                        OutlinedButton(onClick = { playbackViewModel.skipToNext() }) {
+                            Text("Skip", color = Color.White)
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -720,6 +779,7 @@ fun NowPlayingScreen(
                 } else {
 
                     LazyColumn(
+                        state = queueListState,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(420.dp),
@@ -729,8 +789,14 @@ fun NowPlayingScreen(
                     ) {
 
                         itemsIndexed(
-                            queue
+                            items = queue,
+                            key = { _, songItem ->
+                                songItem.videoId
+                            }
                         ) { index, queueSong ->
+
+                            val isDragging =
+                                draggedIndex == index
 
                             QueueSongRow(
 
@@ -739,6 +805,119 @@ fun NowPlayingScreen(
                                 isCurrent =
                                     index ==
                                     currentQueueIndex,
+
+                                isDragging = isDragging,
+
+                                dragOffset =
+                                    if (isDragging) {
+                                        draggedOffset
+                                    } else {
+                                        0f
+                                    },
+
+                                onDragStart = {
+                                    draggedIndex = index
+                                    draggedOffset = 0f
+                                },
+
+                                onDrag = { dragAmount ->
+
+                                    if (draggedIndex != index) {
+                                        return@QueueSongRow
+                                    }
+
+                                    draggedOffset += dragAmount
+
+                                    val draggedItem =
+                                        queueListState
+                                            .layoutInfo
+                                            .visibleItemsInfo
+                                            .firstOrNull {
+                                                it.index == index
+                                            }
+                                            ?: return@QueueSongRow
+
+                                    val draggedCenter =
+                                        draggedItem.offset +
+                                            draggedItem.size / 2f +
+                                            draggedOffset
+
+                                    val targetItem =
+                                        queueListState
+                                            .layoutInfo
+                                            .visibleItemsInfo
+                                            .filter {
+                                                it.index != index
+                                            }
+                                            .minByOrNull {
+                                                abs(
+                                                    (
+                                                        it.offset +
+                                                            it.size / 2f
+                                                    ) - draggedCenter
+                                                )
+                                            }
+
+                                    if (targetItem != null) {
+
+                                        val targetCenter =
+                                            targetItem.offset +
+                                                targetItem.size / 2f
+
+                                        if (
+                                            abs(
+                                                targetCenter -
+                                                    draggedCenter
+                                            ) <
+                                                targetItem.size / 2f
+                                        ) {
+
+                                            val targetIndex =
+                                                targetItem.index
+
+                                            playbackViewModel
+                                                .moveQueueItem(
+                                                    index,
+                                                    targetIndex
+                                                )
+
+                                            draggedIndex =
+                                                targetIndex
+
+                                            val newTargetItem =
+                                                queueListState
+                                                    .layoutInfo
+                                                    .visibleItemsInfo
+                                                    .firstOrNull {
+                                                        it.index ==
+                                                            targetIndex
+                                                    }
+
+                                            draggedOffset =
+                                                if (
+                                                    newTargetItem != null
+                                                ) {
+                                                    draggedCenter -
+                                                        (
+                                                            newTargetItem.offset +
+                                                                newTargetItem.size / 2f
+                                                        )
+                                                } else {
+                                                    0f
+                                                }
+                                        }
+                                    }
+                                },
+
+                                onDragEnd = {
+                                    draggedIndex = null
+                                    draggedOffset = 0f
+                                },
+
+                                onDragCancel = {
+                                    draggedIndex = null
+                                    draggedOffset = 0f
+                                },
 
                                 onClick = {
 
@@ -774,6 +953,12 @@ fun NowPlayingScreen(
 private fun QueueSongRow(
     song: Song,
     isCurrent: Boolean,
+    isDragging: Boolean,
+    dragOffset: Float,
+    onDragStart: () -> Unit,
+    onDrag: (Float) -> Unit,
+    onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit,
     onClick: () -> Unit,
     onRemove: () -> Unit
 ) {
@@ -781,6 +966,37 @@ private fun QueueSongRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .pointerInput(song.videoId) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = {
+                        onDragStart()
+                    },
+                    onDragEnd = {
+                        onDragEnd()
+                    },
+                    onDragCancel = {
+                        onDragCancel()
+                    },
+                    onDrag = { change, dragAmount ->
+                        
+                        onDrag(dragAmount.y)
+                    }
+                )
+            }
+            .graphicsLayer {
+                translationY =
+                    if (isDragging) {
+                        dragOffset
+                    } else {
+                        0f
+                    }
+                alpha =
+                    if (isDragging) {
+                        0.85f
+                    } else {
+                        1f
+                    }
+            }
             .background(
                 color =
                     if (isCurrent) {
