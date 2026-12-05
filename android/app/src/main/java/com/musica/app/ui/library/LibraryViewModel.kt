@@ -3,12 +3,22 @@ package com.musica.app.ui.library
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.musica.app.data.extractor.PlaylistImporter
+import com.musica.app.data.local.CsvImportSummary
 import com.musica.app.data.model.Song
 import com.musica.app.data.repository.LibraryRepository
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+
+data class UrlPlaylistImportSummary(
+    val source: String,
+    val playlistName: String,
+    val added: Int,
+    val skipped: Int,
+    val failed: Int
+)
 
 class LibraryViewModel(
     private val repository: LibraryRepository
@@ -119,7 +129,7 @@ class LibraryViewModel(
         playlistName: String,
         songs: List<Song>,
         failedRows: Int
-    ): com.musica.app.data.local.CsvImportSummary {
+    ): CsvImportSummary {
         val playlistId = repository.createPlaylist(playlistName)
         return repository.addSongsToPlaylistWithStats(playlistId, songs, failedRows)
     }
@@ -128,8 +138,38 @@ class LibraryViewModel(
         playlistId: Long,
         songs: List<Song>,
         failedRows: Int
-    ): com.musica.app.data.local.CsvImportSummary {
+    ): CsvImportSummary {
         return repository.addSongsToPlaylistWithStats(playlistId, songs, failedRows)
+    }
+
+    suspend fun importPlaylistFromUrl(
+        url: String,
+        customPlaylistName: String? = null,
+        onProgress: (String) -> Unit = {}
+    ): Result<UrlPlaylistImportSummary> {
+        val extracted = PlaylistImporter.importFromUrl(url, onProgress)
+        return extracted.mapCatching { result ->
+            val finalName = customPlaylistName
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?.take(80)
+                ?: result.detectedPlaylistName
+
+            val playlistId = repository.createPlaylist(finalName)
+            val stats = repository.addSongsToPlaylistWithStats(
+                playlistId = playlistId,
+                songs = result.songs,
+                failedRows = result.failedTracks
+            )
+
+            UrlPlaylistImportSummary(
+                source = result.source,
+                playlistName = finalName,
+                added = stats.added,
+                skipped = stats.skipped,
+                failed = stats.failed
+            )
+        }
     }
 
     fun deletePlaylist(playlistId: Long) {
@@ -149,9 +189,7 @@ class LibraryViewModel(
         playlistId: Long,
         song: Song
     ) {
-
         viewModelScope.launch {
-
             repository.addSongToPlaylist(
                 playlistId = playlistId,
                 song = song
@@ -163,9 +201,7 @@ class LibraryViewModel(
         playlistId: Long,
         videoId: String
     ) {
-
         viewModelScope.launch {
-
             repository.removeSongFromPlaylist(
                 playlistId = playlistId,
                 videoId = videoId
@@ -174,9 +210,7 @@ class LibraryViewModel(
     }
 
     fun clearPlaylist(playlistId: Long) {
-
         viewModelScope.launch {
-
             repository.clearPlaylist(
                 playlistId
             )
@@ -196,13 +230,11 @@ class LibraryViewModelFactory(
     override fun <T : ViewModel> create(
         modelClass: Class<T>
     ): T {
-
         if (
             modelClass.isAssignableFrom(
                 LibraryViewModel::class.java
             )
         ) {
-
             return LibraryViewModel(
                 repository
             ) as T
