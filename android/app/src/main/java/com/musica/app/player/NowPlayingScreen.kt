@@ -55,6 +55,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,6 +76,7 @@ import coil.compose.AsyncImage
 import com.musica.app.data.model.Song
 import com.musica.app.ui.library.LibraryViewModel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -111,6 +113,7 @@ fun NowPlayingScreen(
     }
 
     val queueListState = rememberLazyListState()
+    val queueScope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
 
     val localQueue = remember { mutableStateListOf<Song>() }
@@ -581,6 +584,33 @@ fun NowPlayingScreen(
                             color = Color.Gray,
                             fontSize = 13.sp
                         )
+                    }
+
+                    if (localQueue.size > 1) {
+                        OutlinedButton(
+                            enabled = draggedIndex == null,
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                playbackViewModel.shuffleQueueKeepingCurrent()
+                                queueScope.launch {
+                                    queueListState.scrollToItem(0)
+                                }
+                            },
+                            modifier = Modifier.padding(end = 6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Shuffle,
+                                contentDescription = "Shuffle queue",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Shuffle",
+                                color = Color.White,
+                                fontSize = 13.sp
+                            )
+                        }
                     }
 
                     IconButton(
