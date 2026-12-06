@@ -20,6 +20,7 @@ import com.musica.app.data.remote.MusicaApiClient
 import com.musica.app.data.repository.LibraryRepository
 import com.musica.app.data.repository.SearchRepository
 import com.musica.app.player.MusicService
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,6 +40,8 @@ class PlaybackViewModel(
 
     private var recoveredCurrentSong = false
     private var isAutoplayingRelated = false
+    private var resolveIndexJob: Job? = null
+    private var preloadNextJob: Job? = null
 
     // ==========================================
     // LIBRARY / HISTORY
@@ -149,8 +152,26 @@ class PlaybackViewModel(
                                 recoveredCurrentSong = false
                                 restoreCurrentSong(controller)
                                 updateQueue(controller)
-                                _currentQueueIndex.value = controller.currentMediaItemIndex
+
+                                val idx = controller.currentMediaItemIndex
+                                _currentQueueIndex.value = idx
                                 saveCurrentSession(controller)
+
+                                if (idx in 0 until controller.mediaItemCount) {
+                                    val item = controller.getMediaItemAt(idx)
+                                    val uriStr = item.localConfiguration?.uri?.toString().orEmpty()
+                                    val song = mediaItemToSong(item)
+                                    if (uriStr.isBlank() && song != null) {
+                                        resolveAndPlayIndex(idx, song)
+                                    } else {
+                                        if (song != null) {
+                                            viewModelScope.launch {
+                                                libraryRepository.addToHistory(song)
+                                            }
+                                        }
+                                        preloadNextTrack(controller, idx)
+                                    }
+                                }
                             }
 
                             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -166,7 +187,20 @@ class PlaybackViewModel(
                             }
 
                             override fun onPlayerError(error: PlaybackException) {
+                                val idx = controller.currentMediaItemIndex
+                                val item = if (idx in 0 until controller.mediaItemCount) {
+                                    controller.getMediaItemAt(idx)
+                                } else {
+                                    null
+                                }
+                                val uriStr = item?.localConfiguration?.uri?.toString().orEmpty()
                                 val song = _currentSong.value
+
+                                if (uriStr.isBlank() && song != null && idx >= 0) {
+                                    resolveAndPlayIndex(idx, song)
+                                    return
+                                }
+
                                 val resumePos = controller.currentPosition.coerceAtLeast(0L)
                                 if (song != null && !recoveredCurrentSong) {
                                     recoveredCurrentSong = true
@@ -300,6 +334,76 @@ class PlaybackViewModel(
     }
 
     // ==========================================
+    // LAZY QUEUE RESOLUTION & PRELOAD
+    // ==========================================
+
+    private fun resolveAndPlayIndex(index: Int, song: Song) {
+        resolveIndexJob?.cancel()
+        resolveIndexJob = viewModelScope.launch {
+            _isLoading.value = true
+            _error.value = null
+            try {
+                val controller = mediaController ?: return@launch
+                val result = streamResolver.resolve(song)
+                result.fold(
+                    onSuccess = { resolved ->
+                        if (index in 0 until controller.mediaItemCount) {
+                            val currentItem = controller.getMediaItemAt(index)
+                            if (currentItem.mediaId == song.videoId) {
+                                val resolvedItem = createMediaItem(song, resolved.url)
+                                controller.replaceMediaItem(index, resolvedItem)
+                                controller.seekTo(index, 0L)
+                                controller.prepare()
+                                controller.play()
+                                _currentSong.value = song
+                                _currentQueueIndex.value = index
+                                _isPlaying.value = true
+                                libraryRepository.addToHistory(song)
+                                preloadNextTrack(controller, index)
+                            }
+                        }
+                    },
+                    onFailure = { err ->
+                        _error.value = err.message ?: "Unable to extract audio"
+                        _isPlaying.value = false
+                    }
+                )
+            } finally {
+                _isLoading.value = false
+            }
+        }
+    }
+
+    private fun preloadNextTrack(controller: MediaController, currentIndex: Int) {
+        val nextIndex = currentIndex + 1
+        if (nextIndex !in 0 until controller.mediaItemCount) return
+
+        val nextItem = controller.getMediaItemAt(nextIndex)
+        val existingUri = nextItem.localConfiguration?.uri?.toString().orEmpty()
+        if (existingUri.isNotBlank()) return
+
+        val nextSong = mediaItemToSong(nextItem) ?: return
+
+        preloadNextJob?.cancel()
+        preloadNextJob = viewModelScope.launch {
+            val result = streamResolver.resolve(nextSong)
+            result.onSuccess { resolved ->
+                if (nextIndex in 0 until controller.mediaItemCount) {
+                    val stillSame = controller.getMediaItemAt(nextIndex)
+                    if (stillSame.mediaId == nextSong.videoId &&
+                        stillSame.localConfiguration?.uri?.toString().isNullOrBlank()
+                    ) {
+                        controller.replaceMediaItem(
+                            nextIndex,
+                            createMediaItem(nextSong, resolved.url)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // ==========================================
     // PLAY SONG
     // ==========================================
 
@@ -344,7 +448,7 @@ class PlaybackViewModel(
     }
 
     // ==========================================
-    // PLAY MULTIPLE SONGS
+    // PLAY MULTIPLE SONGS (INSTANT START + FULL QUEUE)
     // ==========================================
 
     fun playSongs(songs: List<Song>, shuffle: Boolean = false) {
@@ -360,36 +464,43 @@ class PlaybackViewModel(
 
                 val orderedSongs = if (shuffle) songs.shuffled() else songs
 
-                val mediaItems = mutableListOf<MediaItem>()
-                val successfullyResolvedSongs = mutableListOf<Song>()
+                var startIndex = -1
+                var firstResolvedUrl = ""
 
-                for (song in orderedSongs) {
-                    try {
-                        val result = streamResolver.resolve(song)
-                        result.fold(
-                            onSuccess = { resolved ->
-                                mediaItems.add(createMediaItem(song, resolved.url))
-                                successfullyResolvedSongs.add(song)
-                            },
-                            onFailure = {}
-                        )
-                    } catch (_: Exception) {}
+                for (i in orderedSongs.indices) {
+                    val res = streamResolver.resolve(orderedSongs[i])
+                    val audio = res.getOrNull()
+                    if (audio != null && audio.url.isNotBlank()) {
+                        startIndex = i
+                        firstResolvedUrl = audio.url
+                        break
+                    }
                 }
 
-                if (mediaItems.isEmpty()) {
+                if (startIndex == -1) {
                     throw Exception("Unable to load songs")
                 }
 
-                controller.setMediaItems(mediaItems, 0, 0L)
+                val allMediaItems = orderedSongs.mapIndexed { index, song ->
+                    createMediaItem(
+                        song = song,
+                        url = if (index == startIndex) firstResolvedUrl else ""
+                    )
+                }
+
+                controller.setMediaItems(allMediaItems, startIndex, 0L)
                 controller.prepare()
                 controller.play()
 
-                _currentSong.value = successfullyResolvedSongs.first()
-                _currentQueueIndex.value = 0
+                val firstSong = orderedSongs[startIndex]
+                _currentSong.value = firstSong
+                _currentQueueIndex.value = startIndex
                 _isPlaying.value = true
 
-                libraryRepository.addToHistory(successfullyResolvedSongs.first())
+                libraryRepository.addToHistory(firstSong)
                 updateQueue(controller)
+
+                preloadNextTrack(controller, startIndex)
             } catch (exception: Exception) {
                 _error.value = exception.message ?: "Unable to play songs"
                 _isPlaying.value = false
@@ -411,24 +522,24 @@ class PlaybackViewModel(
                 val controller = mediaController
                     ?: throw Exception("Music player is still starting")
 
-                _isLoading.value = true
+                val placeholderItem = createMediaItem(song, "")
+                controller.addMediaItem(placeholderItem)
+                updateQueue(controller)
 
+                val addedIndex = controller.mediaItemCount - 1
                 val result = streamResolver.resolve(song)
-
-                result.fold(
-                    onSuccess = { resolved ->
-                        val mediaItem = createMediaItem(song, resolved.url)
-                        controller.addMediaItem(mediaItem)
-                        updateQueue(controller)
-                    },
-                    onFailure = { exception ->
-                        _error.value = exception.message ?: "Unable to add song to queue"
+                result.onSuccess { resolved ->
+                    if (addedIndex in 0 until controller.mediaItemCount &&
+                        controller.getMediaItemAt(addedIndex).mediaId == song.videoId
+                    ) {
+                        controller.replaceMediaItem(
+                            addedIndex,
+                            createMediaItem(song, resolved.url)
+                        )
                     }
-                )
+                }
             } catch (exception: Exception) {
                 _error.value = exception.message ?: "Unable to add song to queue"
-            } finally {
-                _isLoading.value = false
             }
         }
     }
@@ -441,24 +552,26 @@ class PlaybackViewModel(
         viewModelScope.launch {
             try {
                 val controller = mediaController ?: return@launch
+                val nextIndex = if (controller.currentMediaItemIndex >= 0) {
+                    controller.currentMediaItemIndex + 1
+                } else {
+                    0
+                }
+
+                controller.addMediaItem(nextIndex, createMediaItem(song, ""))
+                updateQueue(controller)
+
                 val result = streamResolver.resolve(song)
-
-                result.fold(
-                    onSuccess = { resolved ->
-                        val mediaItem = createMediaItem(song, resolved.url)
-                        val nextIndex = if (controller.currentMediaItemIndex >= 0) {
-                            controller.currentMediaItemIndex + 1
-                        } else {
-                            0
-                        }
-
-                        controller.addMediaItem(nextIndex, mediaItem)
-                        updateQueue(controller)
-                    },
-                    onFailure = { exception ->
-                        _error.value = exception.message ?: "Unable to add song"
+                result.onSuccess { resolved ->
+                    if (nextIndex in 0 until controller.mediaItemCount &&
+                        controller.getMediaItemAt(nextIndex).mediaId == song.videoId
+                    ) {
+                        controller.replaceMediaItem(
+                            nextIndex,
+                            createMediaItem(song, resolved.url)
+                        )
                     }
-                )
+                }
             } catch (exception: Exception) {
                 _error.value = exception.message ?: "Unable to add song"
             }
@@ -473,11 +586,22 @@ class PlaybackViewModel(
         val controller = mediaController ?: return
         if (index < 0 || index >= controller.mediaItemCount) return
 
-        controller.seekToDefaultPosition(index)
-        controller.play()
+        val item = controller.getMediaItemAt(index)
+        val song = mediaItemToSong(item)
+        val uriStr = item.localConfiguration?.uri?.toString().orEmpty()
 
         _currentQueueIndex.value = index
-        restoreCurrentSong(controller)
+        if (song != null) {
+            _currentSong.value = song
+        }
+
+        if (uriStr.isBlank() && song != null) {
+            resolveAndPlayIndex(index, song)
+        } else {
+            controller.seekToDefaultPosition(index)
+            controller.play()
+            restoreCurrentSong(controller)
+        }
     }
 
     // ==========================================
@@ -531,6 +655,50 @@ class PlaybackViewModel(
         )
 
         _currentQueueIndex.value = controller.currentMediaItemIndex
+    }
+
+    // ==========================================
+    // SHUFFLE QUEUE (KEEP CURRENT ON TOP)
+    // ==========================================
+
+    fun shuffleQueueKeepingCurrent() {
+        val controller = mediaController ?: return
+        val total = controller.mediaItemCount
+        if (total <= 1) return
+
+        val currentIdx = controller.currentMediaItemIndex.coerceIn(0, total - 1)
+        val currentItem = controller.getMediaItemAt(currentIdx)
+
+        val remainingItems = mutableListOf<MediaItem>()
+        for (i in 0 until total) {
+            if (i != currentIdx) {
+                remainingItems.add(controller.getMediaItemAt(i))
+            }
+        }
+        remainingItems.shuffle()
+
+        // Remove items after currentIdx, then items before currentIdx, leaving currentItem untouched at index 0
+        if (currentIdx + 1 < total) {
+            controller.removeMediaItems(currentIdx + 1, total)
+        }
+        if (currentIdx > 0) {
+            controller.removeMediaItems(0, currentIdx)
+        }
+
+        // Append shuffled remaining songs below the active track without interrupting playback
+        controller.addMediaItems(remainingItems)
+
+        val reorderedSongs = buildList {
+            mediaItemToSong(currentItem)?.let { add(it) }
+            remainingItems.forEach { item ->
+                mediaItemToSong(item)?.let { add(it) }
+            }
+        }
+        _queue.value = reorderedSongs
+        _currentQueueIndex.value = 0
+
+        preloadNextTrack(controller, 0)
+        saveCurrentSession(controller)
     }
 
     // ==========================================
@@ -669,7 +837,12 @@ class PlaybackViewModel(
         val song = _currentSong.value ?: return
         recoveredCurrentSong = false
         _error.value = null
-        playSong(song)
+        val idx = mediaController?.currentMediaItemIndex ?: -1
+        if (idx >= 0 && (mediaController?.mediaItemCount ?: 0) > 1) {
+            resolveAndPlayIndex(idx, song)
+        } else {
+            playSong(song)
+        }
     }
 
     fun skipToNext() {
@@ -814,6 +987,8 @@ class PlaybackViewModel(
     // ==========================================
 
     override fun onCleared() {
+        resolveIndexJob?.cancel()
+        preloadNextJob?.cancel()
         mediaController?.release()
         controllerFuture = null
         mediaController = null
