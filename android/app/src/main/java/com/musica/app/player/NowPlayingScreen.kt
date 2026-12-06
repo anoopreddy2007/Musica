@@ -1,6 +1,10 @@
 package com.musica.app.ui.player
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.scrollBy
@@ -14,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -43,6 +48,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -59,7 +65,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -75,6 +83,8 @@ import androidx.media3.common.Player
 import coil.compose.AsyncImage
 import com.musica.app.data.model.Song
 import com.musica.app.ui.library.LibraryViewModel
+import com.musica.app.ui.theme.DynamicAlbumColors
+import com.musica.app.ui.theme.rememberDynamicAlbumColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -96,6 +106,25 @@ fun NowPlayingScreen(
     val repeatMode by playbackViewModel.repeatMode.collectAsState()
     val volume by playbackViewModel.volume.collectAsState()
     val playbackError by playbackViewModel.error.collectAsState()
+
+    val rawAlbumColors = rememberDynamicAlbumColors(currentSong?.thumbnail)
+    val animSpec = tween<Color>(durationMillis = 550)
+    val albumTheme = DynamicAlbumColors(
+        seed = animateColorAsState(rawAlbumColors.seed, animSpec, label = "np_seed").value,
+        gradientTop = animateColorAsState(rawAlbumColors.gradientTop, animSpec, label = "np_top").value,
+        gradientMid = animateColorAsState(rawAlbumColors.gradientMid, animSpec, label = "np_mid").value,
+        gradientBottom = animateColorAsState(rawAlbumColors.gradientBottom, animSpec, label = "np_bottom").value,
+        surfaceContainer = animateColorAsState(rawAlbumColors.surfaceContainer, animSpec, label = "np_surf").value,
+        surfaceElevated = animateColorAsState(rawAlbumColors.surfaceElevated, animSpec, label = "np_elev").value,
+        accent = animateColorAsState(rawAlbumColors.accent, animSpec, label = "np_acc").value,
+        onAccent = animateColorAsState(rawAlbumColors.onAccent, animSpec, label = "np_onAcc").value
+    )
+
+    val backgroundBrush = Brush.verticalGradient(
+        0.0f to albumTheme.gradientTop,
+        0.55f to albumTheme.gradientMid,
+        1.0f to albumTheme.gradientBottom
+    )
 
     val currentSongId = currentSong?.videoId
     val isLiked by if (currentSongId != null) {
@@ -204,7 +233,8 @@ fun NowPlayingScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black)
+                .background(backgroundBrush)
+                .statusBarsPadding()
         ) {
             IconButton(
                 onClick = onBack,
@@ -221,7 +251,7 @@ fun NowPlayingScreen(
 
             Text(
                 text = "Nothing playing",
-                color = Color.Gray,
+                color = Color.LightGray,
                 fontSize = 18.sp,
                 modifier = Modifier.align(Alignment.Center)
             )
@@ -232,17 +262,19 @@ fun NowPlayingScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(backgroundBrush)
+            .statusBarsPadding()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = 22.dp)
         ) {
+            // Top bar ("Now Playing" + subtitle + Queue)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 12.dp),
+                    .padding(top = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
@@ -255,9 +287,24 @@ fun NowPlayingScreen(
                     )
                 }
 
-                Spacer(
-                    modifier = Modifier.weight(1f)
-                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "Now Playing",
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = currentSong.artists.firstOrNull() ?: currentSong.title,
+                        color = Color.White.copy(alpha = 0.72f),
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
 
                 IconButton(
                     onClick = {
@@ -273,22 +320,26 @@ fun NowPlayingScreen(
             }
 
             Spacer(
-                modifier = Modifier.height(24.dp)
+                modifier = Modifier.height(20.dp)
             )
 
+            // Rounded album art card
             AsyncImage(
                 model = currentSong.thumbnail,
                 contentDescription = currentSong.title,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(330.dp),
+                    .height(330.dp)
+                    .shadow(20.dp, RoundedCornerShape(18.dp))
+                    .clip(RoundedCornerShape(18.dp)),
                 contentScale = ContentScale.Crop
             )
 
             Spacer(
-                modifier = Modifier.height(28.dp)
+                modifier = Modifier.height(26.dp)
             )
 
+            // Song title, artist & white rounded Like pill
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -306,12 +357,12 @@ fun NowPlayingScreen(
                     )
 
                     Spacer(
-                        modifier = Modifier.height(5.dp)
+                        modifier = Modifier.height(4.dp)
                     )
 
                     Text(
                         text = currentSong.artists.joinToString(", "),
-                        color = Color.Gray,
+                        color = Color.White.copy(alpha = 0.75f),
                         fontSize = 15.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -320,7 +371,7 @@ fun NowPlayingScreen(
                     if (!currentSong.album.isNullOrBlank()) {
                         Text(
                             text = currentSong.album ?: "",
-                            color = Color.DarkGray,
+                            color = Color.White.copy(alpha = 0.50f),
                             fontSize = 13.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -328,14 +379,21 @@ fun NowPlayingScreen(
                     }
                 }
 
-                IconButton(
-                    onClick = {
-                        if (isLiked) {
-                            libraryViewModel.unlikeSong(currentSong.videoId)
-                        } else {
-                            libraryViewModel.likeSong(currentSong)
-                        }
-                    }
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Box(
+                    modifier = Modifier
+                        .size(width = 48.dp, height = 42.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.White)
+                        .clickable {
+                            if (isLiked) {
+                                libraryViewModel.unlikeSong(currentSong.videoId)
+                            } else {
+                                libraryViewModel.likeSong(currentSong)
+                            }
+                        },
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = if (isLiked) {
@@ -343,21 +401,18 @@ fun NowPlayingScreen(
                         } else {
                             Icons.Default.FavoriteBorder
                         },
-                        contentDescription = if (isLiked) {
-                            "Unlike"
-                        } else {
-                            "Like"
-                        },
-                        tint = Color.White,
-                        modifier = Modifier.size(28.dp)
+                        contentDescription = if (isLiked) "Unlike" else "Like",
+                        tint = if (isLiked) Color(0xFFE53935) else Color.Black,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
 
             Spacer(
-                modifier = Modifier.height(24.dp)
+                modifier = Modifier.height(20.dp)
             )
 
+            // Progress Slider
             val safeDuration = duration.coerceAtLeast(1L)
 
             Slider(
@@ -371,6 +426,11 @@ fun NowPlayingScreen(
                     playbackViewModel.seekTo(position)
                 },
                 valueRange = 0f..safeDuration.toFloat(),
+                colors = SliderDefaults.colors(
+                    thumbColor = Color.White,
+                    activeTrackColor = Color.White,
+                    inactiveTrackColor = Color.White.copy(alpha = 0.25f)
+                ),
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -380,56 +440,51 @@ fun NowPlayingScreen(
             ) {
                 Text(
                     text = formatTime(position),
-                    color = Color.Gray,
+                    color = Color.White.copy(alpha = 0.72f),
                     fontSize = 12.sp
                 )
 
                 Text(
                     text = formatTime(duration),
-                    color = Color.Gray,
+                    color = Color.White.copy(alpha = 0.72f),
                     fontSize = 12.sp
                 )
             }
 
             Spacer(
-                modifier = Modifier.height(16.dp)
+                modifier = Modifier.height(18.dp)
             )
 
+            // Primary Transport Row (Tinted circular Previous, large white Play/Pause, Tinted circular Next)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(
-                    onClick = {
-                        playbackViewModel.toggleShuffle()
-                    }
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Shuffle,
-                        contentDescription = "Shuffle",
-                        tint = if (shuffleEnabled) Color.White else Color.Gray,
-                        modifier = Modifier.size(25.dp)
-                    )
-                }
-
-                IconButton(
-                    onClick = {
-                        playbackViewModel.previousSong()
-                    }
+                Box(
+                    modifier = Modifier
+                        .size(62.dp)
+                        .clip(CircleShape)
+                        .background(albumTheme.surfaceElevated)
+                        .clickable {
+                            playbackViewModel.previousSong()
+                        },
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.SkipPrevious,
                         contentDescription = "Previous",
                         tint = Color.White,
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(30.dp)
                     )
                 }
 
                 Box(
                     modifier = Modifier
-                        .size(64.dp)
-                        .background(Color.White, CircleShape)
+                        .size(74.dp)
+                        .shadow(12.dp, RoundedCornerShape(24.dp))
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(Color.White)
                         .clickable {
                             playbackViewModel.togglePlayPause()
                         },
@@ -437,7 +492,7 @@ fun NowPlayingScreen(
                 ) {
                     if (isLoading) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(26.dp),
+                            modifier = Modifier.size(28.dp),
                             color = Color.Black
                         )
                     } else {
@@ -449,74 +504,153 @@ fun NowPlayingScreen(
                             },
                             contentDescription = if (isPlaying) "Pause" else "Play",
                             tint = Color.Black,
-                            modifier = Modifier.size(34.dp)
+                            modifier = Modifier.size(36.dp)
                         )
                     }
                 }
 
-                IconButton(
-                    onClick = {
-                        playbackViewModel.nextSong()
-                    }
+                Box(
+                    modifier = Modifier
+                        .size(62.dp)
+                        .clip(CircleShape)
+                        .background(albumTheme.surfaceElevated)
+                        .clickable {
+                            playbackViewModel.nextSong()
+                        },
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.SkipNext,
                         contentDescription = "Next",
                         tint = Color.White,
-                        modifier = Modifier.size(34.dp)
-                    )
-                }
-
-                IconButton(
-                    onClick = {
-                        playbackViewModel.cycleRepeatMode()
-                    }
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Repeat,
-                        contentDescription = "Repeat",
-                        tint = if (repeatMode != Player.REPEAT_MODE_OFF) {
-                            Color.White
-                        } else {
-                            Color.Gray
-                        },
-                        modifier = Modifier.size(25.dp)
+                        modifier = Modifier.size(30.dp)
                     )
                 }
             }
 
             Spacer(
-                modifier = Modifier.height(12.dp)
+                modifier = Modifier.height(22.dp)
             )
 
-            Text(
-                text = when (repeatMode) {
-                    Player.REPEAT_MODE_ONE -> "Repeat one"
-                    Player.REPEAT_MODE_ALL -> "Repeat queue"
-                    else -> ""
-                },
-                color = Color.Gray,
-                fontSize = 12.sp,
-                modifier = Modifier.align(Alignment.CenterHorizontally)
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
+            // Secondary Action Pills Row (Queue, Shuffle, Repeat — matching screenshot bottom bar)
             Row(
                 modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = if (volume <= 0.01f) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
-                    contentDescription = "Volume",
-                    tint = Color.Gray,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Slider(
-                    value = volume,
-                    onValueChange = { playbackViewModel.setVolume(it) },
-                    modifier = Modifier.weight(1f)
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(albumTheme.surfaceContainer)
+                        .border(
+                            BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                            RoundedCornerShape(12.dp)
+                        )
+                        .clickable { showQueue = true },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.QueueMusic,
+                        contentDescription = "Queue",
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            if (shuffleEnabled) albumTheme.accent else albumTheme.surfaceContainer
+                        )
+                        .border(
+                            BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                            RoundedCornerShape(12.dp)
+                        )
+                        .clickable { playbackViewModel.toggleShuffle() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Shuffle,
+                        contentDescription = "Shuffle",
+                        tint = if (shuffleEnabled) albumTheme.onAccent else Color.White,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            if (repeatMode != Player.REPEAT_MODE_OFF) {
+                                albumTheme.accent
+                            } else {
+                                albumTheme.surfaceContainer
+                            }
+                        )
+                        .border(
+                            BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                            RoundedCornerShape(12.dp)
+                        )
+                        .clickable { playbackViewModel.cycleRepeatMode() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Repeat,
+                        contentDescription = "Repeat",
+                        tint = if (repeatMode != Player.REPEAT_MODE_OFF) {
+                            albumTheme.onAccent
+                        } else {
+                            Color.White
+                        },
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                // Inline Volume slider pill
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(46.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(albumTheme.surfaceContainer)
+                        .border(
+                            BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                            RoundedCornerShape(12.dp)
+                        )
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = if (volume <= 0.01f) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+                        contentDescription = "Volume",
+                        tint = Color.White.copy(alpha = 0.75f),
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Slider(
+                        value = volume,
+                        onValueChange = { playbackViewModel.setVolume(it) },
+                        colors = SliderDefaults.colors(
+                            thumbColor = Color.White,
+                            activeTrackColor = Color.White,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.25f)
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            if (repeatMode != Player.REPEAT_MODE_OFF) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = if (repeatMode == Player.REPEAT_MODE_ONE) "Repeat one" else "Repeat queue",
+                    color = Color.White.copy(alpha = 0.65f),
+                    fontSize = 11.sp,
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
                 )
             }
 
@@ -556,7 +690,7 @@ fun NowPlayingScreen(
                 skipPartiallyExpanded = true
             ),
             sheetGesturesEnabled = draggedIndex == null,
-            containerColor = Color(0xFF101010)
+            containerColor = albumTheme.gradientMid
         ) {
             Column(
                 modifier = Modifier
@@ -581,7 +715,7 @@ fun NowPlayingScreen(
 
                         Text(
                             text = "${localQueue.size} songs",
-                            color = Color.Gray,
+                            color = Color.White.copy(alpha = 0.65f),
                             fontSize = 13.sp
                         )
                     }
@@ -622,7 +756,7 @@ fun NowPlayingScreen(
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Clear queue",
-                            tint = Color.Gray
+                            tint = Color.White.copy(alpha = 0.65f)
                         )
                     }
                 }
@@ -723,6 +857,7 @@ fun NowPlayingScreen(
                                     .zIndex(if (isDragging) 1f else 0f)
                                     .then(if (!isDragging) Modifier.animateItem() else Modifier),
                                 song = queueSong,
+                                albumTheme = albumTheme,
                                 isCurrent = index == currentQueueIndex && draggedIndex == null,
                                 isDragging = isDragging,
                                 dragOffset = if (isDragging) draggedOffset else 0f,
@@ -750,6 +885,7 @@ fun NowPlayingScreen(
 private fun QueueSongRow(
     modifier: Modifier = Modifier,
     song: Song,
+    albumTheme: DynamicAlbumColors,
     isCurrent: Boolean,
     isDragging: Boolean,
     dragOffset: Float,
@@ -771,9 +907,9 @@ private fun QueueSongRow(
             )
             .background(
                 color = when {
-                    isDragging -> Color(0xFF2E2E2E)
-                    isCurrent -> Color(0xFF252525)
-                    else -> Color(0xFF171717)
+                    isDragging -> albumTheme.surfaceElevated
+                    isCurrent -> albumTheme.surfaceElevated.copy(alpha = 0.88f)
+                    else -> albumTheme.surfaceContainer
                 },
                 shape = RoundedCornerShape(10.dp)
             )
@@ -786,7 +922,7 @@ private fun QueueSongRow(
         Icon(
             imageVector = Icons.Default.DragHandle,
             contentDescription = "Reorder",
-            tint = Color.Gray,
+            tint = Color.White.copy(alpha = 0.55f),
             modifier = Modifier
                 .padding(end = 8.dp)
                 .size(20.dp)
@@ -795,7 +931,9 @@ private fun QueueSongRow(
         AsyncImage(
             model = song.thumbnail,
             contentDescription = song.title,
-            modifier = Modifier.size(52.dp),
+            modifier = Modifier
+                .size(52.dp)
+                .clip(RoundedCornerShape(8.dp)),
             contentScale = ContentScale.Crop
         )
 
@@ -817,7 +955,7 @@ private fun QueueSongRow(
 
             Text(
                 text = song.artists.joinToString(", "),
-                color = Color.Gray,
+                color = Color.White.copy(alpha = 0.65f),
                 fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -826,8 +964,9 @@ private fun QueueSongRow(
             if (isCurrent) {
                 Text(
                     text = "Now playing",
-                    color = Color.LightGray,
-                    fontSize = 11.sp
+                    color = albumTheme.accent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
                 )
             }
         }
@@ -838,7 +977,7 @@ private fun QueueSongRow(
             Icon(
                 imageVector = Icons.Default.Close,
                 contentDescription = "Remove",
-                tint = Color.Gray
+                tint = Color.White.copy(alpha = 0.55f)
             )
         }
     }
