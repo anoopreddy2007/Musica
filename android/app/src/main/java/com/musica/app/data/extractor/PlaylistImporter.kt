@@ -296,7 +296,7 @@ object PlaylistImporter {
     private fun searchYouTubeMusicMatch(stub: SpotifyTrackStub): Song? {
         return try {
             val query = if (stub.artist.isNotBlank()) {
-                "${stub.title}${stub.artist}"
+                "${stub.title} ${stub.artist}"
             } else {
                 stub.title
             }
