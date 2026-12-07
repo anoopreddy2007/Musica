@@ -31,8 +31,13 @@ import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.QueueMusic
+import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -54,21 +59,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-import androidx.lifecycle.viewmodel.compose.viewModel
-
 import androidx.navigation.NavController
 
 import coil.compose.AsyncImage
 
-import com.musica.app.data.local.CsvHelper
-import com.musica.app.data.local.DatabaseProvider
 import com.musica.app.data.model.Song
-import com.musica.app.data.repository.LibraryRepository
 import com.musica.app.navigation.Screen
 import com.musica.app.ui.library.LibraryViewModel
-import com.musica.app.ui.library.LibraryViewModelFactory
 import com.musica.app.ui.player.PlaybackViewModel
-import kotlinx.coroutines.launch
 
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -511,11 +509,22 @@ fun PlaylistScreen(
                 itemsIndexed(
                     items = songs,
 
-                    key = { _, song ->
-                        song.videoId
+                    key = { index, song ->
+                        "${song.videoId}_$index"
                     }
 
                 ) { index, song ->
+
+                    val playableSong = remember(song) {
+                        Song(
+                            videoId = song.videoId,
+                            title = song.title,
+                            artists = song.artists.split(",").map { it.trim() }.filter { it.isNotBlank() },
+                            album = song.album,
+                            duration = song.duration,
+                            thumbnail = song.thumbnail
+                        )
+                    }
 
                     PlaylistSongRow(
                         index =
@@ -536,6 +545,41 @@ fun PlaylistScreen(
                         thumbnail =
                             song.thumbnail,
 
+                        onPlay = {
+                            val allPlayable = songs.map { s ->
+                                Song(
+                                    videoId = s.videoId,
+                                    title = s.title,
+                                    artists = s.artists.split(",").map { it.trim() }.filter { it.isNotBlank() },
+                                    album = s.album,
+                                    duration = s.duration,
+                                    thumbnail = s.thumbnail
+                                )
+                            }
+                            val orderedQueue =
+                                allPlayable.drop(index) + allPlayable.take(index)
+                            playbackViewModel.playSongs(orderedQueue, shuffle = false)
+                            navController.navigate(Screen.NowPlaying.route)
+                        },
+
+                        onPlayNext = {
+                            playbackViewModel.playNext(playableSong)
+                            Toast.makeText(
+                                context,
+                                "Playing next",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        },
+
+                        onAddToQueue = {
+                            playbackViewModel.addToQueue(playableSong)
+                            Toast.makeText(
+                                context,
+                                "Added to queue",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        },
+
                         onRemove = {
 
                             viewModel.removeSongFromPlaylist(
@@ -545,6 +589,12 @@ fun PlaylistScreen(
                                 videoId =
                                     song.videoId
                             )
+
+                            Toast.makeText(
+                                context,
+                                "Removed from playlist",
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
                     )
                 }
@@ -1671,13 +1721,23 @@ private fun PlaylistSongRow(
     album: String?,
     duration: String?,
     thumbnail: String?,
+    onPlay: () -> Unit,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
     onRemove: () -> Unit
 ) {
+
+    var menuExpanded by remember {
+        mutableStateOf(false)
+    }
 
     Row(
         modifier =
             Modifier
                 .fillMaxWidth()
+                .clickable {
+                    onPlay()
+                }
                 .padding(
                     horizontal = 16.dp,
                     vertical = 7.dp
@@ -1789,21 +1849,117 @@ private fun PlaylistSongRow(
             )
         }
 
-        IconButton(
-            onClick =
-                onRemove
-        ) {
+        Box {
 
-            Icon(
-                imageVector =
-                    Icons.Default.MoreVert,
+            IconButton(
+                onClick = {
+                    menuExpanded = true
+                }
+            ) {
 
-                contentDescription =
-                    "Song options",
+                Icon(
+                    imageVector =
+                        Icons.Default.MoreVert,
 
-                tint =
-                    Color.LightGray
-            )
+                    contentDescription =
+                        "Song options",
+
+                    tint =
+                        Color.LightGray
+                )
+            }
+
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = {
+                    menuExpanded = false
+                },
+                modifier =
+                    Modifier.background(
+                        Color(0xFF1E1E1E)
+                    )
+            ) {
+
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = "Play now",
+                            color = Color.White
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.PlayArrow,
+                            contentDescription = null,
+                            tint = Color.White
+                        )
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        onPlay()
+                    }
+                )
+
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = "Play next",
+                            color = Color.White
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.PlaylistPlay,
+                            contentDescription = null,
+                            tint = Color.White
+                        )
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        onPlayNext()
+                    }
+                )
+
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = "Add to queue",
+                            color = Color.White
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.QueueMusic,
+                            contentDescription = null,
+                            tint = Color.White
+                        )
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        onAddToQueue()
+                    }
+                )
+
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = "Remove from playlist",
+                            color = Color(0xFFFF6B6B)
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.RemoveCircleOutline,
+                            contentDescription = null,
+                            tint = Color(0xFFFF6B6B)
+                        )
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        onRemove()
+                    }
+                )
+            }
         }
     }
 }
