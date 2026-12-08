@@ -20,6 +20,7 @@ import com.musica.app.data.remote.MusicaApiClient
 import com.musica.app.data.repository.LibraryRepository
 import com.musica.app.data.repository.SearchRepository
 import com.musica.app.player.MusicService
+import com.musica.app.util.ThumbnailUtils
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -137,7 +138,6 @@ class PlaybackViewModel(
                             override fun onIsPlayingChanged(isPlaying: Boolean) {
                                 _isPlaying.value = isPlaying
                                 if (!isPlaying) {
-                                    // Cancel pending radio preload if user paused playback
                                     preloadNextJob?.cancel()
                                 }
                                 scheduleSessionSave(controller)
@@ -257,7 +257,11 @@ class PlaybackViewModel(
         }
 
         val album = metadata.albumTitle?.toString()?.takeIf { it.isNotBlank() }
-        val thumbnail = metadata.artworkUri?.toString()
+        val thumbnail = ThumbnailUtils.toHighRes(
+            url = metadata.artworkUri?.toString(),
+            videoId = videoId,
+            targetSizePx = 1080
+        ) ?: metadata.artworkUri?.toString()
 
         _currentSong.value = Song(
             videoId = videoId,
@@ -285,13 +289,19 @@ class PlaybackViewModel(
             artistText.split(",").map { it.trim() }.filter { it.isNotBlank() }
         }
 
+        val thumbnail = ThumbnailUtils.toHighRes(
+            url = metadata.artworkUri?.toString(),
+            videoId = videoId,
+            targetSizePx = 1080
+        ) ?: metadata.artworkUri?.toString()
+
         return Song(
             videoId = videoId,
             title = title,
             artists = artists,
             album = metadata.albumTitle?.toString()?.takeIf { it.isNotBlank() },
             duration = null,
-            thumbnail = metadata.artworkUri?.toString()
+            thumbnail = thumbnail
         )
     }
 
@@ -313,15 +323,21 @@ class PlaybackViewModel(
     }
 
     // ==========================================
-    // CREATE MEDIA ITEM
+    // CREATE MEDIA ITEM (1080p NOTIFICATION ARTWORK)
     // ==========================================
 
     private fun createMediaItem(song: Song, url: String): MediaItem {
+        val highResArtworkUrl = ThumbnailUtils.toHighRes(
+            url = song.thumbnail,
+            videoId = song.videoId,
+            targetSizePx = 1080
+        ) ?: song.thumbnail
+
         val metadata = MediaMetadata.Builder()
             .setTitle(song.title)
             .setArtist(song.artists.joinToString(", "))
             .setAlbumTitle(song.album)
-            .setArtworkUri(song.thumbnail?.let { Uri.parse(it) })
+            .setArtworkUri(highResArtworkUrl?.let { Uri.parse(it) })
             .build()
 
         return MediaItem.Builder()
@@ -348,15 +364,16 @@ class PlaybackViewModel(
                         if (index in 0 until controller.mediaItemCount) {
                             val currentItem = controller.getMediaItemAt(index)
                             if (currentItem.mediaId == song.videoId) {
-                                val resolvedItem = createMediaItem(song, resolved.url)
+                                val upgradedSong = resolved.song
+                                val resolvedItem = createMediaItem(upgradedSong, resolved.url)
                                 controller.replaceMediaItem(index, resolvedItem)
                                 controller.seekTo(index, 0L)
                                 controller.prepare()
                                 controller.play()
-                                _currentSong.value = song
+                                _currentSong.value = upgradedSong
                                 _currentQueueIndex.value = index
                                 _isPlaying.value = true
-                                libraryRepository.addToHistory(song)
+                                libraryRepository.addToHistory(upgradedSong)
                                 preloadNextTrack(controller, index)
                             }
                         }
@@ -384,7 +401,6 @@ class PlaybackViewModel(
 
         preloadNextJob?.cancel()
         preloadNextJob = viewModelScope.launch {
-            // Wait 12s before waking the radio so rapid skipping doesn't waste battery
             delay(12_000L)
             if (!controller.isPlaying) return@launch
 
@@ -397,7 +413,7 @@ class PlaybackViewModel(
                     ) {
                         controller.replaceMediaItem(
                             nextIndex,
-                            createMediaItem(nextSong, resolved.url)
+                            createMediaItem(resolved.song, resolved.url)
                         )
                     }
                 }
@@ -422,17 +438,18 @@ class PlaybackViewModel(
 
                 result.fold(
                     onSuccess = { resolved ->
-                        val mediaItem = createMediaItem(song, resolved.url)
+                        val upgradedSong = resolved.song
+                        val mediaItem = createMediaItem(upgradedSong, resolved.url)
 
                         controller.setMediaItem(mediaItem)
                         controller.prepare()
                         controller.play()
 
-                        _currentSong.value = song
+                        _currentSong.value = upgradedSong
                         _isPlaying.value = true
                         _currentQueueIndex.value = 0
 
-                        libraryRepository.addToHistory(song)
+                        libraryRepository.addToHistory(upgradedSong)
                         updateQueue(controller)
                     },
                     onFailure = { exception ->
@@ -468,6 +485,7 @@ class PlaybackViewModel(
 
                 var startIndex = -1
                 var firstResolvedUrl = ""
+                var firstResolvedSong: Song? = null
 
                 for (i in orderedSongs.indices) {
                     val res = streamResolver.resolve(orderedSongs[i])
@@ -475,17 +493,18 @@ class PlaybackViewModel(
                     if (audio != null && audio.url.isNotBlank()) {
                         startIndex = i
                         firstResolvedUrl = audio.url
+                        firstResolvedSong = audio.song
                         break
                     }
                 }
 
-                if (startIndex == -1) {
+                if (startIndex == -1 || firstResolvedSong == null) {
                     throw Exception("Unable to load songs")
                 }
 
                 val allMediaItems = orderedSongs.mapIndexed { index, song ->
                     createMediaItem(
-                        song = song,
+                        song = if (index == startIndex) firstResolvedSong else song,
                         url = if (index == startIndex) firstResolvedUrl else ""
                     )
                 }
@@ -494,12 +513,11 @@ class PlaybackViewModel(
                 controller.prepare()
                 controller.play()
 
-                val firstSong = orderedSongs[startIndex]
-                _currentSong.value = firstSong
+                _currentSong.value = firstResolvedSong
                 _currentQueueIndex.value = startIndex
                 _isPlaying.value = true
 
-                libraryRepository.addToHistory(firstSong)
+                libraryRepository.addToHistory(firstResolvedSong)
                 updateQueue(controller)
 
                 preloadNextTrack(controller, startIndex)
@@ -834,7 +852,7 @@ class PlaybackViewModel(
                         title = resolved.resolvedTitle ?: "YouTube Track",
                         artists = emptyList(),
                         thumbnail = resolved.resolvedThumbnail
-                            ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+                            ?: ThumbnailUtils.toHighRes(null, videoId, targetSizePx = 1080)
                     )
                     val controller = mediaController
                     if (controller != null) {
@@ -865,7 +883,7 @@ class PlaybackViewModel(
                 onSuccess = { resolved ->
                     val controller = mediaController ?: return@fold
                     val idx = controller.currentMediaItemIndex.coerceAtLeast(0)
-                    val item = createMediaItem(song, resolved.url)
+                    val item = createMediaItem(resolved.song, resolved.url)
                     if (idx < controller.mediaItemCount) {
                         controller.replaceMediaItem(idx, item)
                     } else {
@@ -900,12 +918,13 @@ class PlaybackViewModel(
                     val resolved = streamResolver.resolve(nextSong)
                     resolved.onSuccess { audio ->
                         val controller = mediaController ?: return@onSuccess
-                        val item = createMediaItem(nextSong, audio.url)
+                        val upgradedSong = audio.song
+                        val item = createMediaItem(upgradedSong, audio.url)
                         controller.addMediaItem(item)
                         controller.seekToNextMediaItem()
                         controller.prepare()
                         controller.play()
-                        libraryRepository.addToHistory(nextSong)
+                        libraryRepository.addToHistory(upgradedSong)
                         updateQueue(controller)
                     }
                 }
@@ -943,7 +962,10 @@ class PlaybackViewModel(
             resolved.onSuccess { audio ->
                 if (controller.mediaItemCount == 0) {
                     val items = session.songs.mapIndexed { idx, s ->
-                        createMediaItem(s, if (idx == targetIndex) audio.url else "")
+                        createMediaItem(
+                            song = if (idx == targetIndex) audio.song else s,
+                            url = if (idx == targetIndex) audio.url else ""
+                        )
                     }
                     controller.setMediaItems(items, targetIndex, session.positionMs)
                     controller.prepare()
