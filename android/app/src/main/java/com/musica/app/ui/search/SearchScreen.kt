@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -22,11 +23,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -44,18 +49,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
+import coil.compose.AsyncImage
 import com.musica.app.data.local.SongCache
+import com.musica.app.data.model.AlbumResult
+import com.musica.app.data.model.ArtistResult
 import com.musica.app.data.model.Song
 import com.musica.app.data.remote.MusicaApiClient
 import com.musica.app.data.repository.SearchRepository
+import com.musica.app.navigation.Screen
 import com.musica.app.ui.components.PlaylistPickerDialog
 import com.musica.app.ui.components.SongRowItem
 import com.musica.app.ui.library.LibraryViewModel
@@ -78,7 +89,10 @@ fun SearchScreen(
     )
 
     val query by searchViewModel.query.collectAsState()
+    val selectedFilter by searchViewModel.selectedFilter.collectAsState()
     val songs by searchViewModel.songs.collectAsState()
+    val artists by searchViewModel.artists.collectAsState()
+    val albums by searchViewModel.albums.collectAsState()
     val isLoading by searchViewModel.isLoading.collectAsState()
     val isLoadingMore by searchViewModel.isLoadingMore.collectAsState()
     val isOfflineCache by searchViewModel.isOfflineCache.collectAsState()
@@ -143,6 +157,25 @@ fun SearchScreen(
                     },
                     onClear = { searchViewModel.clearSearch() }
                 )
+
+                if (query.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(SearchFilter.entries) { filter ->
+                            FilterChip(
+                                selected = selectedFilter == filter,
+                                onClick = { searchViewModel.selectFilter(filter) },
+                                label = { Text(filter.label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = Color(0xFF181818),
+                                    labelColor = Color.LightGray,
+                                    selectedContainerColor = Color.White,
+                                    selectedLabelColor = Color.Black
+                                )
+                            )
+                        }
+                    }
+                }
             }
 
             if (query.isBlank()) {
@@ -165,7 +198,7 @@ fun SearchScreen(
                     )
                 }
             } else {
-                if (isLoading && songs.isEmpty()) {
+                if (isLoading && songs.isEmpty() && artists.isEmpty() && albums.isEmpty()) {
                     item {
                         Box(
                             modifier = Modifier
@@ -261,7 +294,80 @@ fun SearchScreen(
                     }
                 }
 
-                if (!isLoading && error == null && songs.isNotEmpty()) {
+                // =================================================
+                // ARTISTS SECTION
+                // =================================================
+                val showArtists = selectedFilter == SearchFilter.ALL || selectedFilter == SearchFilter.ARTISTS
+                if (showArtists && artists.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "Artists",
+                            color = Color.White,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    val displayedArtists = if (selectedFilter == SearchFilter.ALL) artists.take(3) else artists
+                    items(
+                        items = displayedArtists,
+                        key = { "artist_${it.channelId}" }
+                    ) { artist ->
+                        ArtistSearchRow(
+                            artist = artist,
+                            onClick = {
+                                focusManager.clearFocus()
+                                navController.navigate(
+                                    Screen.Artist.createRoute(
+                                        channelId = artist.channelId,
+                                        name = artist.name
+                                    )
+                                )
+                            }
+                        )
+                    }
+                }
+
+                // =================================================
+                // ALBUMS SECTION
+                // =================================================
+                val showAlbums = selectedFilter == SearchFilter.ALL || selectedFilter == SearchFilter.ALBUMS
+                if (showAlbums && albums.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "Albums",
+                            color = Color.White,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    val displayedAlbums = if (selectedFilter == SearchFilter.ALL) albums.take(3) else albums
+                    items(
+                        items = displayedAlbums,
+                        key = { "album_${it.playlistId}" }
+                    ) { album ->
+                        AlbumSearchRow(
+                            album = album,
+                            onClick = {
+                                focusManager.clearFocus()
+                                navController.navigate(
+                                    Screen.Album.createRoute(
+                                        playlistId = album.playlistId,
+                                        title = album.title,
+                                        artist = album.artistName
+                                    )
+                                )
+                            }
+                        )
+                    }
+                }
+
+                // =================================================
+                // SONGS SECTION
+                // =================================================
+                val showSongs = selectedFilter == SearchFilter.ALL || selectedFilter == SearchFilter.SONGS
+                if (showSongs && !isLoading && error == null && songs.isNotEmpty()) {
                     item {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -283,22 +389,24 @@ fun SearchScreen(
                     }
                 }
 
-                items(
-                    items = songs,
-                    key = { it.videoId }
-                ) { song ->
-                    SongRowItem(
-                        song = song,
-                        libraryViewModel = libraryViewModel,
-                        playbackViewModel = playbackViewModel,
-                        isCurrentSong = currentSong?.videoId == song.videoId,
-                        isPlaying = isPlaying,
-                        isPlaybackLoading = isPlaybackLoading,
-                        onAddToPlaylist = { playlistPickerSong = it }
-                    )
+                if (showSongs) {
+                    items(
+                        items = songs,
+                        key = { it.videoId }
+                    ) { song ->
+                        SongRowItem(
+                            song = song,
+                            libraryViewModel = libraryViewModel,
+                            playbackViewModel = playbackViewModel,
+                            isCurrentSong = currentSong?.videoId == song.videoId,
+                            isPlaying = isPlaying,
+                            isPlaybackLoading = isPlaybackLoading,
+                            onAddToPlaylist = { playlistPickerSong = it }
+                        )
+                    }
                 }
 
-                if (isLoadingMore) {
+                if (showSongs && isLoadingMore) {
                     item {
                         Box(
                             modifier = Modifier
@@ -315,7 +423,14 @@ fun SearchScreen(
                     }
                 }
 
-                if (!isLoading && error == null && songs.isEmpty()) {
+                val hasNoResultsForFilter = when (selectedFilter) {
+                    SearchFilter.ALL -> songs.isEmpty() && artists.isEmpty() && albums.isEmpty()
+                    SearchFilter.SONGS -> songs.isEmpty()
+                    SearchFilter.ARTISTS -> artists.isEmpty()
+                    SearchFilter.ALBUMS -> albums.isEmpty()
+                }
+
+                if (!isLoading && error == null && hasNoResultsForFilter) {
                     item {
                         Box(
                             modifier = Modifier
@@ -324,7 +439,7 @@ fun SearchScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "No songs found",
+                                text = "No ${selectedFilter.label.lowercase()} found",
                                 color = Color.Gray,
                                 fontSize = 15.sp
                             )
@@ -345,6 +460,126 @@ fun SearchScreen(
 }
 
 @Composable
+private fun ArtistSearchRow(
+    artist: ArtistResult,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable { onClick() }
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (!artist.avatarUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = artist.avatarUrl,
+                contentDescription = artist.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF202020)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Person,
+                    contentDescription = null,
+                    tint = Color.LightGray,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.width(14.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = artist.name,
+                color = Color.White,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "Artist",
+                color = Color.Gray,
+                fontSize = 12.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun AlbumSearchRow(
+    album: AlbumResult,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable { onClick() }
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (!album.thumbnailUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = album.thumbnailUrl,
+                contentDescription = album.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(8.dp))
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xFF202020)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Album,
+                    contentDescription = null,
+                    tint = Color.LightGray,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.width(14.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = album.title,
+                color = Color.White,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = if (album.artistName.isNotBlank()) "Album • ${album.artistName}" else "Album",
+                color = Color.Gray,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
 private fun SearchBar(
     query: String,
     onQueryChange: (String) -> Unit,
@@ -359,7 +594,7 @@ private fun SearchBar(
             .height(54.dp),
         placeholder = {
             Text(
-                text = "What do you want to listen to?",
+                text = "Songs, artists, or albums...",
                 color = Color.Gray
             )
         },

@@ -3,15 +3,26 @@ package com.musica.app.ui.search
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.musica.app.data.extractor.ArtistAlbumExtractor
 import com.musica.app.data.local.SongCache
+import com.musica.app.data.model.AlbumResult
+import com.musica.app.data.model.ArtistResult
 import com.musica.app.data.model.Song
 import com.musica.app.data.repository.SearchRepository
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+
+enum class SearchFilter(val label: String) {
+    ALL("All"),
+    SONGS("Songs"),
+    ARTISTS("Artists"),
+    ALBUMS("Albums")
+}
 
 class SearchViewModel(
     private val repository: SearchRepository,
@@ -21,8 +32,17 @@ class SearchViewModel(
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query.asStateFlow()
 
+    private val _selectedFilter = MutableStateFlow(SearchFilter.ALL)
+    val selectedFilter: StateFlow<SearchFilter> = _selectedFilter.asStateFlow()
+
     private val _songs = MutableStateFlow<List<Song>>(emptyList())
     val songs: StateFlow<List<Song>> = _songs.asStateFlow()
+
+    private val _artists = MutableStateFlow<List<ArtistResult>>(emptyList())
+    val artists: StateFlow<List<ArtistResult>> = _artists.asStateFlow()
+
+    private val _albums = MutableStateFlow<List<AlbumResult>>(emptyList())
+    val albums: StateFlow<List<AlbumResult>> = _albums.asStateFlow()
 
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
@@ -54,12 +74,18 @@ class SearchViewModel(
         }
     }
 
+    fun selectFilter(filter: SearchFilter) {
+        _selectedFilter.value = filter
+    }
+
     fun updateQuery(newQuery: String) {
         _query.value = newQuery
         searchJob?.cancel()
 
         if (newQuery.isBlank()) {
             _songs.value = emptyList()
+            _artists.value = emptyList()
+            _albums.value = emptyList()
             _error.value = null
             _isLoading.value = false
             _isLoadingMore.value = false
@@ -91,12 +117,27 @@ class SearchViewModel(
             _error.value = null
             _isOfflineCache.value = false
 
-            val result = repository.searchSongs(
-                query = query,
-                limit = currentLimit
-            )
+            val songsDeferred = async {
+                repository.searchSongs(
+                    query = query,
+                    limit = currentLimit
+                )
+            }
+            val artistsDeferred = async {
+                ArtistAlbumExtractor.searchArtists(query)
+            }
+            val albumsDeferred = async {
+                ArtistAlbumExtractor.searchAlbums(query)
+            }
 
-            result
+            val songResult = songsDeferred.await()
+            val fetchedArtists = artistsDeferred.await()
+            val fetchedAlbums = albumsDeferred.await()
+
+            _artists.value = fetchedArtists
+            _albums.value = fetchedAlbums
+
+            songResult
                 .onSuccess { songs ->
                     val unique = songs.distinctBy { it.videoId }
                     _songs.value = unique
@@ -112,6 +153,10 @@ class SearchViewModel(
                         _songs.value = cached
                         _hasMore.value = false
                         _isOfflineCache.value = true
+                        _error.value = null
+                    } else if (fetchedArtists.isNotEmpty() || fetchedAlbums.isNotEmpty()) {
+                        _songs.value = emptyList()
+                        _hasMore.value = false
                         _error.value = null
                     } else {
                         _songs.value = emptyList()
@@ -133,7 +178,8 @@ class SearchViewModel(
             _isLoadingMore.value ||
             !_hasMore.value ||
             _isOfflineCache.value ||
-            currentLimit >= 50
+            currentLimit >= 50 ||
+            (_selectedFilter.value != SearchFilter.ALL && _selectedFilter.value != SearchFilter.SONGS)
         ) {
             return
         }
@@ -166,6 +212,8 @@ class SearchViewModel(
         searchJob?.cancel()
         _query.value = ""
         _songs.value = emptyList()
+        _artists.value = emptyList()
+        _albums.value = emptyList()
         _error.value = null
         _isLoading.value = false
         _isLoadingMore.value = false
