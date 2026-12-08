@@ -21,6 +21,7 @@ import com.musica.app.data.repository.LibraryRepository
 import com.musica.app.data.repository.SearchRepository
 import com.musica.app.player.MusicService
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,7 +32,7 @@ class PlaybackViewModel(
 ) : AndroidViewModel(application) {
 
     // ==========================================
-    // EXTRACTOR
+    // EXTRACTOR & REPOSITORIES
     // ==========================================
 
     private val streamResolver = AudioStreamResolver(application)
@@ -42,10 +43,7 @@ class PlaybackViewModel(
     private var isAutoplayingRelated = false
     private var resolveIndexJob: Job? = null
     private var preloadNextJob: Job? = null
-
-    // ==========================================
-    // LIBRARY / HISTORY
-    // ==========================================
+    private var saveSessionJob: Job? = null
 
     private val libraryRepository =
         DatabaseProvider
@@ -97,10 +95,6 @@ class PlaybackViewModel(
     private val _volume = MutableStateFlow(1f)
     val volume: StateFlow<Float> = _volume.asStateFlow()
 
-    // ==========================================
-    // INITIALIZE
-    // ==========================================
-
     init {
         connectToMusicService()
     }
@@ -142,7 +136,11 @@ class PlaybackViewModel(
 
                             override fun onIsPlayingChanged(isPlaying: Boolean) {
                                 _isPlaying.value = isPlaying
-                                saveCurrentSession(controller)
+                                if (!isPlaying) {
+                                    // Cancel pending radio preload if user paused playback
+                                    preloadNextJob?.cancel()
+                                }
+                                scheduleSessionSave(controller)
                             }
 
                             override fun onMediaItemTransition(
@@ -155,7 +153,7 @@ class PlaybackViewModel(
 
                                 val idx = controller.currentMediaItemIndex
                                 _currentQueueIndex.value = idx
-                                saveCurrentSession(controller)
+                                scheduleSessionSave(controller)
 
                                 if (idx in 0 until controller.mediaItemCount) {
                                     val item = controller.getMediaItemAt(idx)
@@ -334,7 +332,7 @@ class PlaybackViewModel(
     }
 
     // ==========================================
-    // LAZY QUEUE RESOLUTION & PRELOAD
+    // LAZY QUEUE RESOLUTION & POWER-SAFE PRELOAD
     // ==========================================
 
     private fun resolveAndPlayIndex(index: Int, song: Song) {
@@ -386,6 +384,10 @@ class PlaybackViewModel(
 
         preloadNextJob?.cancel()
         preloadNextJob = viewModelScope.launch {
+            // Wait 12s before waking the radio so rapid skipping doesn't waste battery
+            delay(12_000L)
+            if (!controller.isPlaying) return@launch
+
             val result = streamResolver.resolve(nextSong)
             result.onSuccess { resolved ->
                 if (nextIndex in 0 until controller.mediaItemCount) {
@@ -525,19 +527,6 @@ class PlaybackViewModel(
                 val placeholderItem = createMediaItem(song, "")
                 controller.addMediaItem(placeholderItem)
                 updateQueue(controller)
-
-                val addedIndex = controller.mediaItemCount - 1
-                val result = streamResolver.resolve(song)
-                result.onSuccess { resolved ->
-                    if (addedIndex in 0 until controller.mediaItemCount &&
-                        controller.getMediaItemAt(addedIndex).mediaId == song.videoId
-                    ) {
-                        controller.replaceMediaItem(
-                            addedIndex,
-                            createMediaItem(song, resolved.url)
-                        )
-                    }
-                }
             } catch (exception: Exception) {
                 _error.value = exception.message ?: "Unable to add song to queue"
             }
@@ -560,18 +549,7 @@ class PlaybackViewModel(
 
                 controller.addMediaItem(nextIndex, createMediaItem(song, ""))
                 updateQueue(controller)
-
-                val result = streamResolver.resolve(song)
-                result.onSuccess { resolved ->
-                    if (nextIndex in 0 until controller.mediaItemCount &&
-                        controller.getMediaItemAt(nextIndex).mediaId == song.videoId
-                    ) {
-                        controller.replaceMediaItem(
-                            nextIndex,
-                            createMediaItem(song, resolved.url)
-                        )
-                    }
-                }
+                preloadNextTrack(controller, controller.currentMediaItemIndex.coerceAtLeast(0))
             } catch (exception: Exception) {
                 _error.value = exception.message ?: "Unable to add song"
             }
@@ -677,7 +655,6 @@ class PlaybackViewModel(
         }
         remainingItems.shuffle()
 
-        // Remove items after currentIdx, then items before currentIdx, leaving currentItem untouched at index 0
         if (currentIdx + 1 < total) {
             controller.removeMediaItems(currentIdx + 1, total)
         }
@@ -685,7 +662,6 @@ class PlaybackViewModel(
             controller.removeMediaItems(0, currentIdx)
         }
 
-        // Append shuffled remaining songs below the active track without interrupting playback
         controller.addMediaItems(remainingItems)
 
         val reorderedSongs = buildList {
@@ -698,7 +674,7 @@ class PlaybackViewModel(
         _currentQueueIndex.value = 0
 
         preloadNextTrack(controller, 0)
-        saveCurrentSession(controller)
+        scheduleSessionSave(controller)
     }
 
     // ==========================================
@@ -731,7 +707,7 @@ class PlaybackViewModel(
     }
 
     // ==========================================
-    // PREVIOUS
+    // PREVIOUS / NEXT / SHUFFLE / REPEAT
     // ==========================================
 
     fun previousSong() {
@@ -749,10 +725,6 @@ class PlaybackViewModel(
         }
     }
 
-    // ==========================================
-    // NEXT
-    // ==========================================
-
     fun nextSong() {
         val controller = mediaController ?: return
 
@@ -763,19 +735,11 @@ class PlaybackViewModel(
         }
     }
 
-    // ==========================================
-    // SHUFFLE
-    // ==========================================
-
     fun toggleShuffle() {
         val controller = mediaController ?: return
         controller.shuffleModeEnabled = !controller.shuffleModeEnabled
         _shuffleEnabled.value = controller.shuffleModeEnabled
     }
-
-    // ==========================================
-    // REPEAT
-    // ==========================================
 
     fun cycleRepeatMode() {
         val controller = mediaController ?: return
@@ -812,7 +776,9 @@ class PlaybackViewModel(
     }
 
     fun seekTo(positionMs: Long) {
-        mediaController?.seekTo(positionMs)
+        val controller = mediaController ?: return
+        controller.seekTo(positionMs)
+        scheduleSessionSave(controller)
     }
 
     fun currentPosition(): Long {
@@ -949,14 +915,18 @@ class PlaybackViewModel(
         }
     }
 
-    private fun saveCurrentSession(controller: MediaController) {
-        val songs = _queue.value
-        if (songs.isNotEmpty()) {
-            appSettings.saveQueueSession(
-                songs = songs,
-                currentIndex = controller.currentMediaItemIndex.coerceAtLeast(0),
-                positionMs = controller.currentPosition.coerceAtLeast(0L)
-            )
+    private fun scheduleSessionSave(controller: MediaController) {
+        saveSessionJob?.cancel()
+        saveSessionJob = viewModelScope.launch {
+            delay(800L)
+            val songs = _queue.value
+            if (songs.isNotEmpty()) {
+                appSettings.saveQueueSession(
+                    songs = songs,
+                    currentIndex = controller.currentMediaItemIndex.coerceAtLeast(0),
+                    positionMs = controller.currentPosition.coerceAtLeast(0L)
+                )
+            }
         }
     }
 
@@ -989,7 +959,8 @@ class PlaybackViewModel(
     override fun onCleared() {
         resolveIndexJob?.cancel()
         preloadNextJob?.cancel()
-        mediaController?.release()
+        saveSessionJob?.cancel()
+        controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null
         mediaController = null
         super.onCleared()
