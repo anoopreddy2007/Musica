@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MoreVert
@@ -50,6 +49,7 @@ import coil.compose.AsyncImage
 import com.musica.app.data.model.Song
 import com.musica.app.ui.library.LibraryViewModel
 import com.musica.app.ui.player.PlaybackViewModel
+import com.musica.app.util.ThumbnailUtils
 
 @Composable
 fun SongRowItem(
@@ -65,6 +65,11 @@ fun SongRowItem(
     val isLiked by libraryViewModel.isLiked(song.videoId).collectAsState()
     var showMenu by remember { mutableStateOf(false) }
 
+    val highResThumb = remember(song.videoId, song.thumbnail) {
+        ThumbnailUtils.toHighRes(song.thumbnail, song.videoId, targetSizePx = 360)
+    }
+    var thumbModel by remember(highResThumb) { mutableStateOf<Any?>(highResThumb) }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -77,8 +82,14 @@ fun SongRowItem(
         verticalAlignment = Alignment.CenterVertically
     ) {
         AsyncImage(
-            model = song.thumbnail,
+            model = thumbModel,
             contentDescription = song.title,
+            onError = {
+                val fallback = ThumbnailUtils.fallbackUrl(song.videoId)
+                if (thumbModel != fallback) {
+                    thumbModel = fallback
+                }
+            },
             modifier = Modifier
                 .size(62.dp)
                 .clip(RoundedCornerShape(8.dp)),

@@ -54,6 +54,7 @@ import com.musica.app.data.model.Song
 import com.musica.app.navigation.Screen
 import com.musica.app.ui.library.LibraryViewModel
 import com.musica.app.ui.player.PlaybackViewModel
+import com.musica.app.util.ThumbnailUtils
 import java.util.Calendar
 
 @Composable
@@ -366,14 +367,25 @@ private fun ListeningCard(
     song: Song,
     onClick: () -> Unit
 ) {
+    val highResThumb = remember(song.videoId, song.thumbnail) {
+        ThumbnailUtils.toHighRes(song.thumbnail, song.videoId, targetSizePx = 540)
+    }
+    var thumbModel by remember(highResThumb) { mutableStateOf<Any?>(highResThumb) }
+
     Column(
         modifier = Modifier
             .width(145.dp)
             .clickable { onClick() }
     ) {
         AsyncImage(
-            model = song.thumbnail,
+            model = thumbModel,
             contentDescription = song.title,
+            onError = {
+                val fallback = ThumbnailUtils.fallbackUrl(song.videoId)
+                if (thumbModel != fallback) {
+                    thumbModel = fallback
+                }
+            },
             modifier = Modifier
                 .size(145.dp)
                 .clip(RoundedCornerShape(12.dp)),
@@ -476,6 +488,11 @@ private fun HomeSongRow(
     song: Song,
     onClick: () -> Unit
 ) {
+    val highResThumb = remember(song.videoId, song.thumbnail) {
+        ThumbnailUtils.toHighRes(song.thumbnail, song.videoId, targetSizePx = 360)
+    }
+    var thumbModel by remember(highResThumb) { mutableStateOf<Any?>(highResThumb) }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -485,8 +502,14 @@ private fun HomeSongRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         AsyncImage(
-            model = song.thumbnail,
+            model = thumbModel,
             contentDescription = song.title,
+            onError = {
+                val fallback = ThumbnailUtils.fallbackUrl(song.videoId)
+                if (thumbModel != fallback) {
+                    thumbModel = fallback
+                }
+            },
             modifier = Modifier
                 .size(56.dp)
                 .clip(RoundedCornerShape(7.dp)),

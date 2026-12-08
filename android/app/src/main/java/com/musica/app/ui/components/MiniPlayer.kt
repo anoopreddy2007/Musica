@@ -20,6 +20,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.musica.app.data.model.Song
+import com.musica.app.util.ThumbnailUtils
 
 @Composable
 fun MiniPlayer(
@@ -44,6 +49,11 @@ fun MiniPlayer(
 ) {
     if (song == null) return
 
+    val highResThumb = remember(song.videoId, song.thumbnail) {
+        ThumbnailUtils.toHighRes(song.thumbnail, song.videoId, targetSizePx = 300)
+    }
+    var thumbModel by remember(highResThumb) { mutableStateOf<Any?>(highResThumb) }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -55,8 +65,14 @@ fun MiniPlayer(
         verticalAlignment = Alignment.CenterVertically
     ) {
         AsyncImage(
-            model = song.thumbnail,
+            model = thumbModel,
             contentDescription = "${song.title} artwork",
+            onError = {
+                val fallback = ThumbnailUtils.fallbackUrl(song.videoId)
+                if (thumbModel != fallback) {
+                    thumbModel = fallback
+                }
+            },
             modifier = Modifier
                 .size(46.dp)
                 .clip(RoundedCornerShape(7.dp)),
