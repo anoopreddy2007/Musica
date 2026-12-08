@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QueueMusic
@@ -141,6 +142,10 @@ fun NowPlayingScreen(
         mutableStateOf(false)
     }
 
+    var showLyrics by remember {
+        mutableStateOf(false)
+    }
+
     val queueListState = rememberLazyListState()
     val queueScope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
@@ -220,12 +225,14 @@ fun NowPlayingScreen(
     LaunchedEffect(
         currentSong,
         isPlaying,
-        isLoading
+        isLoading,
+        showLyrics
     ) {
+        val pollInterval = if (showLyrics && isPlaying) 100L else 500L
         while (true) {
             position = playbackViewModel.currentPosition()
             duration = playbackViewModel.duration()
-            delay(500)
+            delay(pollInterval)
         }
     }
 
@@ -270,7 +277,7 @@ fun NowPlayingScreen(
                 .fillMaxSize()
                 .padding(horizontal = 22.dp)
         ) {
-            // Top bar ("Now Playing" + subtitle + Queue)
+            // Top bar ("Now Playing" + subtitle + Lyrics toggle)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -292,7 +299,7 @@ fun NowPlayingScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "Now Playing",
+                        text = if (showLyrics) "Lyrics" else "Now Playing",
                         color = Color.White,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold
@@ -308,13 +315,13 @@ fun NowPlayingScreen(
 
                 IconButton(
                     onClick = {
-                        showQueue = true
+                        showLyrics = !showLyrics
                     }
                 ) {
                     Icon(
-                        imageVector = Icons.Default.QueueMusic,
-                        contentDescription = "Queue",
-                        tint = Color.White
+                        imageVector = Icons.Default.Lyrics,
+                        contentDescription = "Toggle Lyrics",
+                        tint = if (showLyrics) albumTheme.accent else Color.White
                     )
                 }
             }
@@ -323,17 +330,33 @@ fun NowPlayingScreen(
                 modifier = Modifier.height(20.dp)
             )
 
-            // Rounded album art card
-            AsyncImage(
-                model = currentSong.thumbnail,
-                contentDescription = currentSong.title,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(330.dp)
-                    .shadow(20.dp, RoundedCornerShape(18.dp))
-                    .clip(RoundedCornerShape(18.dp)),
-                contentScale = ContentScale.Crop
-            )
+            // Center Stage: Either Time-Synced Lyrics Card OR Rounded Album Art Card
+            if (showLyrics) {
+                SyncedLyricsView(
+                    song = currentSong,
+                    currentPositionMs = position,
+                    durationMs = duration,
+                    albumTheme = albumTheme,
+                    onSeekTo = { targetMs ->
+                        position = targetMs
+                        playbackViewModel.seekTo(targetMs)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(330.dp)
+                )
+            } else {
+                AsyncImage(
+                    model = currentSong.thumbnail,
+                    contentDescription = currentSong.title,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(330.dp)
+                        .shadow(20.dp, RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(18.dp)),
+                    contentScale = ContentScale.Crop
+                )
+            }
 
             Spacer(
                 modifier = Modifier.height(26.dp)
@@ -455,7 +478,7 @@ fun NowPlayingScreen(
                 modifier = Modifier.height(18.dp)
             )
 
-            // Primary Transport Row (Tinted circular Previous, large white Play/Pause, Tinted circular Next)
+            // Primary Transport Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
@@ -532,12 +555,34 @@ fun NowPlayingScreen(
                 modifier = Modifier.height(22.dp)
             )
 
-            // Secondary Action Pills Row (Queue, Shuffle, Repeat — matching screenshot bottom bar)
+            // Secondary Action Pills Row (Lyrics, Queue, Shuffle, Repeat, Volume)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            if (showLyrics) albumTheme.accent else albumTheme.surfaceContainer
+                        )
+                        .border(
+                            BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                            RoundedCornerShape(12.dp)
+                        )
+                        .clickable { showLyrics = !showLyrics },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Lyrics,
+                        contentDescription = "Lyrics",
+                        tint = if (showLyrics) albumTheme.onAccent else Color.White,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
                 Box(
                     modifier = Modifier
                         .size(46.dp)
@@ -621,7 +666,7 @@ fun NowPlayingScreen(
                             BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
                             RoundedCornerShape(12.dp)
                         )
-                        .padding(horizontal = 10.dp),
+                        .padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
@@ -630,7 +675,7 @@ fun NowPlayingScreen(
                         tint = Color.White.copy(alpha = 0.75f),
                         modifier = Modifier.size(18.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                     Slider(
                         value = volume,
                         onValueChange = { playbackViewModel.setVolume(it) },
