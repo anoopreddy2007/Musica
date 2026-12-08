@@ -32,6 +32,8 @@ import com.musica.app.data.local.AppSettings
 import com.musica.app.data.local.DatabaseProvider
 import com.musica.app.data.repository.StatsRepository
 
+import com.musica.app.ui.artist.AlbumScreen
+import com.musica.app.ui.artist.ArtistScreen
 import com.musica.app.ui.components.MiniPlayer
 import com.musica.app.ui.explore.ExploreScreen
 import com.musica.app.ui.home.HomeScreen
@@ -488,6 +490,66 @@ fun MusicaNavigation(
 
                     playbackViewModel =
                         playbackViewModel
+                )
+            }
+
+
+            // ======================================
+            // ARTIST DETAIL
+            // ======================================
+
+            composable(
+                route = Screen.Artist.route,
+                arguments = listOf(
+                    navArgument("channelId") { type = NavType.StringType },
+                    navArgument("name") {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    }
+                )
+            ) { backStackEntry ->
+                val channelId = backStackEntry.arguments?.getString("channelId").orEmpty()
+                val name = backStackEntry.arguments?.getString("name").orEmpty()
+
+                ArtistScreen(
+                    channelId = channelId,
+                    artistNameHint = name,
+                    navController = navController,
+                    libraryViewModel = libraryViewModel,
+                    playbackViewModel = playbackViewModel
+                )
+            }
+
+
+            // ======================================
+            // ALBUM DETAIL
+            // ======================================
+
+            composable(
+                route = Screen.Album.route,
+                arguments = listOf(
+                    navArgument("playlistId") { type = NavType.StringType },
+                    navArgument("title") {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    },
+                    navArgument("artist") {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    }
+                )
+            ) { backStackEntry ->
+                val playlistId = backStackEntry.arguments?.getString("playlistId").orEmpty()
+                val title = backStackEntry.arguments?.getString("title").orEmpty()
+                val artist = backStackEntry.arguments?.getString("artist").orEmpty()
+
+                AlbumScreen(
+                    playlistId = playlistId,
+                    titleHint = title,
+                    artistHint = artist,
+                    navController = navController,
+                    libraryViewModel = libraryViewModel,
+                    playbackViewModel = playbackViewModel
                 )
             }
 

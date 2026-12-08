@@ -1,5 +1,7 @@
 package com.musica.app.navigation
 
+import android.net.Uri
+
 sealed class Screen(
     val route: String,
     val title: String
@@ -48,6 +50,24 @@ sealed class Screen(
         route = "playlist/{playlistId}",
         title = "Playlist"
     )
+
+    data object Artist : Screen(
+        route = "artist/{channelId}?name={name}",
+        title = "Artist"
+    ) {
+        fun createRoute(channelId: String, name: String): String {
+            return "artist/${Uri.encode(channelId)}?name=${Uri.encode(name)}"
+        }
+    }
+
+    data object Album : Screen(
+        route = "album/{playlistId}?title={title}&artist={artist}",
+        title = "Album"
+    ) {
+        fun createRoute(playlistId: String, title: String, artist: String): String {
+            return "album/${Uri.encode(playlistId)}?title=${Uri.encode(title)}&artist=${Uri.encode(artist)}"
+        }
+    }
 
     data object Settings : Screen(
         route = "settings",
