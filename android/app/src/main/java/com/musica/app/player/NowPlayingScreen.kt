@@ -86,6 +86,7 @@ import com.musica.app.data.model.Song
 import com.musica.app.ui.library.LibraryViewModel
 import com.musica.app.ui.theme.DynamicAlbumColors
 import com.musica.app.ui.theme.rememberDynamicAlbumColors
+import com.musica.app.util.ThumbnailUtils
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -108,7 +109,13 @@ fun NowPlayingScreen(
     val volume by playbackViewModel.volume.collectAsState()
     val playbackError by playbackViewModel.error.collectAsState()
 
-    val rawAlbumColors = rememberDynamicAlbumColors(currentSong?.thumbnail)
+    val highResThumb = remember(currentSong?.videoId, currentSong?.thumbnail) {
+        currentSong?.let {
+            ThumbnailUtils.toHighRes(it.thumbnail, it.videoId, targetSizePx = 1080)
+        }
+    }
+
+    val rawAlbumColors = rememberDynamicAlbumColors(highResThumb ?: currentSong?.thumbnail)
     val animSpec = tween<Color>(durationMillis = 550)
     val albumTheme = DynamicAlbumColors(
         seed = animateColorAsState(rawAlbumColors.seed, animSpec, label = "np_seed").value,
@@ -330,7 +337,7 @@ fun NowPlayingScreen(
                 modifier = Modifier.height(20.dp)
             )
 
-            // Center Stage: Either Time-Synced Lyrics Card OR Rounded Album Art Card
+            // Center Stage: Either Time-Synced Lyrics Card OR High-Res Album Art Card
             if (showLyrics) {
                 SyncedLyricsView(
                     song = currentSong,
@@ -346,9 +353,17 @@ fun NowPlayingScreen(
                         .height(330.dp)
                 )
             } else {
+                var thumbModel by remember(highResThumb) { mutableStateOf<Any?>(highResThumb) }
+
                 AsyncImage(
-                    model = currentSong.thumbnail,
+                    model = thumbModel,
                     contentDescription = currentSong.title,
+                    onError = {
+                        val fallback = ThumbnailUtils.fallbackUrl(currentSong.videoId)
+                        if (thumbModel != fallback) {
+                            thumbModel = fallback
+                        }
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(330.dp)
@@ -974,7 +989,7 @@ private fun QueueSongRow(
         )
 
         AsyncImage(
-            model = song.thumbnail,
+            model = ThumbnailUtils.toHighRes(song.thumbnail, song.videoId, targetSizePx = 300) ?: song.thumbnail,
             contentDescription = song.title,
             modifier = Modifier
                 .size(52.dp)

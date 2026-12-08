@@ -4,6 +4,7 @@ import android.content.Context
 import com.musica.app.data.local.AppSettings
 import com.musica.app.data.local.StreamQuality
 import com.musica.app.data.model.Song
+import com.musica.app.util.ThumbnailUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.ServiceList
@@ -53,13 +54,19 @@ class AudioStreamResolver(
                 val selectedStream = selectAudioStream(audioStreams, quality)
                 appSettings.recordExtraction(true, "Healthy")
 
-                val bestThumb = runCatching {
+                val rawBestThumb = runCatching {
                     streamInfo.thumbnails.maxByOrNull { it.width }?.url
-                }.getOrNull()
+                }.getOrNull() ?: song.thumbnail
+
+                val bestThumb = ThumbnailUtils.toHighRes(
+                    url = rawBestThumb,
+                    videoId = song.videoId,
+                    targetSizePx = 1080
+                )
 
                 Result.success(
                     ResolvedAudio(
-                        song = song,
+                        song = song.copy(thumbnail = bestThumb ?: song.thumbnail),
                         url = selectedStream.content,
                         mimeType = selectedStream.format?.mimeType,
                         bitrate = selectedStream.averageBitrate,
@@ -86,7 +93,6 @@ class AudioStreamResolver(
             StreamQuality.LOW -> valid.minByOrNull { it.averageBitrate } ?: valid.first()
             StreamQuality.HIGH -> valid.maxByOrNull { it.averageBitrate } ?: valid.first()
             StreamQuality.AUTO -> {
-                // Prefer ~128kbps balanced stream, otherwise highest available
                 valid.filter { it.averageBitrate in 96..160 }
                     .maxByOrNull { it.averageBitrate }
                     ?: valid.maxByOrNull { it.averageBitrate }
