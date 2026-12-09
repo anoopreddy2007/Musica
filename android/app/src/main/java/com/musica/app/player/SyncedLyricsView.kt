@@ -3,9 +3,11 @@ package com.musica.app.ui.player
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,6 +47,7 @@ import com.musica.app.data.repository.LyricsRepository
 import com.musica.app.data.repository.SongLyrics
 import com.musica.app.ui.theme.DynamicAlbumColors
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SyncedLyricsView(
     song: Song,
@@ -60,28 +63,47 @@ fun SyncedLyricsView(
     var lyrics by remember(song.videoId) { mutableStateOf<SongLyrics?>(null) }
     var isLoading by remember(song.videoId) { mutableStateOf(true) }
     var syncOffsetMs by remember(song.videoId) { mutableLongStateOf(0L) }
+    var lastAutoAlignedKey by remember(song.videoId) { mutableStateOf("") }
 
+    // Re-fetch once real ExoPlayer durationMs is available so studio vs music-video LRCs match accurately
     LaunchedEffect(song.videoId, durationMs > 0L) {
-        if (lyrics == null || !lyrics!!.isSynced) {
-            isLoading = lyrics == null
-            lyrics = LyricsRepository.getLyrics(song, durationMs)
-            isLoading = false
+        isLoading = lyrics == null
+        val fetched = LyricsRepository.getLyrics(song, durationMs)
+        lyrics = fetched
+        isLoading = false
+    }
+
+    val activeCandidate = lyrics?.candidates?.firstOrNull()
+    val activeSyncedLines = activeCandidate?.syncedLines ?: lyrics?.syncedLines.orEmpty()
+
+    // Automatically compensate for music video intro/outro duration differences (3s to 35s)
+    LaunchedEffect(activeCandidate?.id, durationMs) {
+        val candDurSec = activeCandidate?.durationSec ?: 0
+        val alignKey = "${activeCandidate?.id}_${durationMs / 1000L}"
+        if (candDurSec > 0 && durationMs > 0L && lastAutoAlignedKey != alignKey) {
+            lastAutoAlignedKey = alignKey
+            val lrcDurMs = candDurSec * 1000L
+            val diffMs = lrcDurMs - durationMs
+            syncOffsetMs = if (diffMs in -35_000L..-3_000L || diffMs in 3_000L..35_000L) {
+                diffMs
+            } else {
+                0L
+            }
         }
     }
 
-    val activeIndex = remember(lyrics, currentPositionMs, syncOffsetMs) {
-        val synced = lyrics?.syncedLines ?: return@remember -1
-        if (synced.isEmpty()) return@remember -1
+    val activeIndex = remember(activeSyncedLines, currentPositionMs, syncOffsetMs) {
+        if (activeSyncedLines.isEmpty()) return@remember -1
 
         // 80ms lookahead compensates for Compose frame rendering latency
         val adjustedPos = currentPositionMs + syncOffsetMs + 80L
         var low = 0
-        var high = synced.lastIndex
+        var high = activeSyncedLines.lastIndex
         var result = -1
 
         while (low <= high) {
             val mid = (low + high) ushr 1
-            if (synced[mid].timestampMs <= adjustedPos) {
+            if (activeSyncedLines[mid].timestampMs <= adjustedPos) {
                 result = mid
                 low = mid + 1
             } else {
@@ -145,17 +167,22 @@ fun SyncedLyricsView(
                 )
             }
 
-            lyrics?.isSynced == true -> {
-                val syncedLines = lyrics!!.syncedLines
+            activeSyncedLines.isNotEmpty() -> {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    // Subtle timing offset nudge bar (-0.5s / +0.5s) for videos with longer intros
+                    // Subtle timing offset nudge bar (-0.5s / +0.5s)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(bottom = 4.dp),
-                        horizontalArrangement = Arrangement.End,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Text(
+                            text = "Hold line to sync",
+                            color = Color.White.copy(alpha = 0.42f),
+                            fontSize = 10.sp
+                        )
+
                         val offsetLabel = when {
                             syncOffsetMs == 0L -> "Sync"
                             syncOffsetMs > 0L -> "+${"%.1f".format(syncOffsetMs / 1000f)}s"
@@ -211,7 +238,7 @@ fun SyncedLyricsView(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         itemsIndexed(
-                            items = syncedLines,
+                            items = activeSyncedLines,
                             key = { index, line -> "${line.timestampMs}_$index" }
                         ) { index, line ->
                             val isActive = index == activeIndex
@@ -238,11 +265,17 @@ fun SyncedLyricsView(
                                             Color.Transparent
                                         }
                                     )
-                                    .clickable {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        val seekTarget = (line.timestampMs - syncOffsetMs).coerceAtLeast(0L)
-                                        onSeekTo(seekTarget)
-                                    }
+                                    .combinedClickable(
+                                        onClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            val seekTarget = (line.timestampMs - syncOffsetMs).coerceAtLeast(0L)
+                                            onSeekTo(seekTarget)
+                                        },
+                                        onLongClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            syncOffsetMs = line.timestampMs - currentPositionMs
+                                        }
+                                    )
                                     .padding(horizontal = 12.dp, vertical = 8.dp)
                             ) {
                                 Text(
