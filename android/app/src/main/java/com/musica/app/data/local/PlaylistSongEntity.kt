@@ -1,6 +1,7 @@
 package com.musica.app.data.local
 
 import androidx.room.Entity
+import com.musica.app.data.model.Song
 
 @Entity(
     tableName = "playlist_songs",
@@ -16,3 +17,18 @@ data class PlaylistSongEntity(
     val thumbnail: String?,
     val addedAt: Long = System.currentTimeMillis()
 )
+
+fun PlaylistSongEntity.toSong(): Song {
+    return Song(
+        videoId = videoId,
+        title = title,
+        artists = if (artists.isBlank()) {
+            emptyList()
+        } else {
+            artists.split(",").map { it.trim() }.filter { it.isNotBlank() }
+        },
+        album = album,
+        duration = duration,
+        thumbnail = thumbnail
+    )
+}

@@ -1,7 +1,10 @@
 package com.musica.app.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,11 +13,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -27,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -35,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.musica.app.data.model.Song
+import com.musica.app.ui.theme.DynamicAlbumColors
 import com.musica.app.util.ThumbnailUtils
 
 @Composable
@@ -42,6 +48,8 @@ fun MiniPlayer(
     song: Song?,
     isPlaying: Boolean,
     isLoading: Boolean,
+    albumTheme: DynamicAlbumColors,
+    onPrevious: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
     onOpenPlayer: () -> Unit,
@@ -57,11 +65,16 @@ fun MiniPlayer(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(62.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF181818))
+            .height(64.dp)
+            .shadow(16.dp, CircleShape)
+            .clip(CircleShape)
+            .background(albumTheme.surfaceContainer.copy(alpha = 0.94f))
+            .border(
+                BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                CircleShape
+            )
             .clickable { onOpenPlayer() }
-            .padding(horizontal = 10.dp),
+            .padding(start = 10.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         AsyncImage(
@@ -75,11 +88,11 @@ fun MiniPlayer(
             },
             modifier = Modifier
                 .size(46.dp)
-                .clip(RoundedCornerShape(7.dp)),
+                .clip(CircleShape),
             contentScale = ContentScale.Crop
         )
 
-        Spacer(modifier = Modifier.width(10.dp))
+        Spacer(modifier = Modifier.width(12.dp))
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -90,40 +103,65 @@ fun MiniPlayer(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            Spacer(modifier = Modifier.height(1.dp))
             Text(
                 text = song.artists.joinToString(", "),
-                color = Color.Gray,
+                color = Color.White.copy(alpha = 0.68f),
                 fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
 
-        if (isLoading) {
-            CircularProgressIndicator(
-                modifier = Modifier
-                    .padding(horizontal = 8.dp)
-                    .size(22.dp),
-                color = Color.White,
-                strokeWidth = 2.dp
+        IconButton(
+            onClick = onPrevious,
+            modifier = Modifier.size(36.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.SkipPrevious,
+                contentDescription = "Previous song",
+                tint = Color.White.copy(alpha = 0.88f),
+                modifier = Modifier.size(22.dp)
             )
-        } else {
-            IconButton(onClick = onPlayPause) {
+        }
+
+        Spacer(modifier = Modifier.width(4.dp))
+
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(albumTheme.accent)
+                .clickable { onPlayPause() },
+            contentAlignment = Alignment.Center
+        ) {
+            if (isLoading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    color = albumTheme.onAccent,
+                    strokeWidth = 2.dp
+                )
+            } else {
                 Icon(
                     imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                     contentDescription = if (isPlaying) "Pause" else "Play",
-                    tint = Color.White,
-                    modifier = Modifier.size(28.dp)
+                    tint = albumTheme.onAccent,
+                    modifier = Modifier.size(24.dp)
                 )
             }
         }
 
-        IconButton(onClick = onNext) {
+        Spacer(modifier = Modifier.width(4.dp))
+
+        IconButton(
+            onClick = onNext,
+            modifier = Modifier.size(36.dp)
+        ) {
             Icon(
                 imageVector = Icons.Default.SkipNext,
                 contentDescription = "Next song",
-                tint = Color.White,
-                modifier = Modifier.size(26.dp)
+                tint = Color.White.copy(alpha = 0.88f),
+                modifier = Modifier.size(22.dp)
             )
         }
     }

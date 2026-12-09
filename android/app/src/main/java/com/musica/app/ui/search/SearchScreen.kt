@@ -1,6 +1,8 @@
 package com.musica.app.ui.search
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -27,6 +30,7 @@ import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -125,7 +129,8 @@ fun SearchScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(Color.Transparent)
+            .statusBarsPadding()
     ) {
         LazyColumn(
             state = listState,
@@ -133,21 +138,12 @@ fun SearchScreen(
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
-                top = 16.dp,
-                bottom = 24.dp
+                top = 12.dp,
+                bottom = 165.dp
             ),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item {
-                Text(
-                    text = "Search",
-                    color = Color.White,
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.Bold
-                )
-
-                Spacer(modifier = Modifier.height(14.dp))
-
                 SearchBar(
                     query = query,
                     onQueryChange = { searchViewModel.updateQuery(it) },
@@ -155,7 +151,8 @@ fun SearchScreen(
                         focusManager.clearFocus()
                         searchViewModel.search()
                     },
-                    onClear = { searchViewModel.clearSearch() }
+                    onClear = { searchViewModel.clearSearch() },
+                    onExploreClick = { navController.navigate(Screen.Explore.route) }
                 )
 
                 if (query.isNotBlank()) {
@@ -167,8 +164,8 @@ fun SearchScreen(
                                 onClick = { searchViewModel.selectFilter(filter) },
                                 label = { Text(filter.label) },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    containerColor = Color(0xFF181818),
-                                    labelColor = Color.LightGray,
+                                    containerColor = Color.White.copy(alpha = 0.08f),
+                                    labelColor = Color.White.copy(alpha = 0.85f),
                                     selectedContainerColor = Color.White,
                                     selectedLabelColor = Color.Black
                                 )
@@ -220,7 +217,7 @@ fun SearchScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFF1E1E1E))
+                                .background(Color.White.copy(alpha = 0.08f))
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -246,7 +243,7 @@ fun SearchScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFF181818))
+                                .background(Color.White.copy(alpha = 0.08f))
                                 .padding(16.dp)
                         ) {
                             Text(
@@ -258,7 +255,7 @@ fun SearchScreen(
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 text = error ?: "Unable to search right now",
-                                color = Color.Gray,
+                                color = Color.White.copy(alpha = 0.68f),
                                 fontSize = 14.sp
                             )
                             Spacer(modifier = Modifier.height(12.dp))
@@ -275,7 +272,7 @@ fun SearchScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFF181818))
+                                .background(Color.White.copy(alpha = 0.08f))
                                 .padding(14.dp)
                         ) {
                             Text(
@@ -287,7 +284,7 @@ fun SearchScreen(
                             Spacer(modifier = Modifier.height(5.dp))
                             Text(
                                 text = playbackError ?: "Unable to play this song",
-                                color = Color.Gray,
+                                color = Color.White.copy(alpha = 0.68f),
                                 fontSize = 13.sp
                             )
                         }
@@ -382,7 +379,7 @@ fun SearchScreen(
                             )
                             Text(
                                 text = "${songs.size} results",
-                                color = Color.Gray,
+                                color = Color.White.copy(alpha = 0.62f),
                                 fontSize = 13.sp
                             )
                         }
@@ -440,7 +437,7 @@ fun SearchScreen(
                         ) {
                             Text(
                                 text = "No ${selectedFilter.label.lowercase()} found",
-                                color = Color.Gray,
+                                color = Color.White.copy(alpha = 0.62f),
                                 fontSize = 15.sp
                             )
                         }
@@ -486,7 +483,7 @@ private fun ArtistSearchRow(
                 modifier = Modifier
                     .size(56.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF202020)),
+                    .background(Color.White.copy(alpha = 0.10f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -511,7 +508,7 @@ private fun ArtistSearchRow(
             )
             Text(
                 text = "Artist",
-                color = Color.Gray,
+                color = Color.White.copy(alpha = 0.62f),
                 fontSize = 12.sp
             )
         }
@@ -545,7 +542,7 @@ private fun AlbumSearchRow(
                 modifier = Modifier
                     .size(56.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF202020)),
+                    .background(Color.White.copy(alpha = 0.10f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -570,7 +567,7 @@ private fun AlbumSearchRow(
             )
             Text(
                 text = if (album.artistName.isNotBlank()) "Album • ${album.artistName}" else "Album",
-                color = Color.Gray,
+                color = Color.White.copy(alpha = 0.62f),
                 fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -584,18 +581,23 @@ private fun SearchBar(
     query: String,
     onQueryChange: (String) -> Unit,
     onSearchSubmit: () -> Unit,
-    onClear: () -> Unit
+    onClear: () -> Unit,
+    onExploreClick: () -> Unit
 ) {
     TextField(
         value = query,
         onValueChange = onQueryChange,
         modifier = Modifier
             .fillMaxWidth()
-            .height(54.dp),
+            .height(54.dp)
+            .border(
+                BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                CircleShape
+            ),
         placeholder = {
             Text(
-                text = "Songs, artists, or albums...",
-                color = Color.Gray
+                text = "Search YouTube Music...",
+                color = Color.White.copy(alpha = 0.58f)
             )
         },
         leadingIcon = {
@@ -603,7 +605,7 @@ private fun SearchBar(
                 Icon(
                     imageVector = Icons.Default.Search,
                     contentDescription = "Search",
-                    tint = Color.LightGray
+                    tint = Color.White.copy(alpha = 0.85f)
                 )
             }
         },
@@ -613,7 +615,15 @@ private fun SearchBar(
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Clear search",
-                        tint = Color.LightGray
+                        tint = Color.White.copy(alpha = 0.85f)
+                    )
+                }
+            } else {
+                IconButton(onClick = onExploreClick) {
+                    Icon(
+                        imageVector = Icons.Default.Public,
+                        contentDescription = "Explore",
+                        tint = Color.White.copy(alpha = 0.82f)
                     )
                 }
             }
@@ -621,11 +631,11 @@ private fun SearchBar(
         singleLine = true,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { onSearchSubmit() }),
-        shape = RoundedCornerShape(15.dp),
+        shape = CircleShape,
         colors = TextFieldDefaults.colors(
-            focusedContainerColor = Color(0xFF181818),
-            unfocusedContainerColor = Color(0xFF181818),
-            disabledContainerColor = Color(0xFF181818),
+            focusedContainerColor = Color.White.copy(alpha = 0.09f),
+            unfocusedContainerColor = Color.White.copy(alpha = 0.09f),
+            disabledContainerColor = Color.White.copy(alpha = 0.09f),
             focusedTextColor = Color.White,
             unfocusedTextColor = Color.White,
             cursorColor = Color.White,
@@ -643,22 +653,22 @@ private fun RecentSearch(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(10.dp))
             .clickable { onClick() }
-            .padding(vertical = 10.dp),
+            .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .background(Color(0xFF202020)),
+                .background(Color.White.copy(alpha = 0.09f)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = Icons.Default.Search,
                 contentDescription = null,
-                tint = Color.LightGray,
+                tint = Color.White.copy(alpha = 0.8f),
                 modifier = Modifier.size(19.dp)
             )
         }

@@ -1,6 +1,8 @@
 package com.musica.app.ui.components
 
 import android.content.Intent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -30,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -62,7 +66,23 @@ fun SongRowItem(
     onAddToPlaylist: (Song) -> Unit
 ) {
     val context = LocalContext.current
-    val isLiked by libraryViewModel.isLiked(song.videoId).collectAsState()
+    val likedFlow = remember(song.videoId) { libraryViewModel.isLiked(song.videoId) }
+    val dbIsLiked by likedFlow.collectAsState()
+
+    // Optimistic state prevents Room emission lag from flickering the heart icon
+    var optimisticLiked by remember(song.videoId) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(dbIsLiked) {
+        if (optimisticLiked == dbIsLiked) {
+            optimisticLiked = null
+        }
+    }
+    val effectiveLiked = optimisticLiked ?: dbIsLiked
+    val heartScale by animateFloatAsState(
+        targetValue = if (effectiveLiked) 1.12f else 1.0f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 500f),
+        label = "row_heart_scale"
+    )
+
     var showMenu by remember { mutableStateOf(false) }
 
     val highResThumb = remember(song.videoId, song.thumbnail) {
@@ -70,15 +90,25 @@ fun SongRowItem(
     }
     var thumbModel by remember(highResThumb) { mutableStateOf<Any?>(highResThumb) }
 
+    fun toggleLike() {
+        val next = !effectiveLiked
+        optimisticLiked = next
+        if (next) {
+            libraryViewModel.likeSong(song)
+        } else {
+            libraryViewModel.unlikeSong(song.videoId)
+        }
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(
-                if (isCurrentSong) Color(0xFF181818) else Color.Transparent
+                if (isCurrentSong) Color.White.copy(alpha = 0.12f) else Color.Transparent
             )
             .clickable { playbackViewModel.playSong(song) }
-            .padding(vertical = 7.dp, horizontal = 4.dp),
+            .padding(vertical = 7.dp, horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         AsyncImage(
@@ -91,8 +121,8 @@ fun SongRowItem(
                 }
             },
             modifier = Modifier
-                .size(62.dp)
-                .clip(RoundedCornerShape(8.dp)),
+                .size(58.dp)
+                .clip(RoundedCornerShape(9.dp)),
             contentScale = ContentScale.Crop
         )
 
@@ -118,7 +148,7 @@ fun SongRowItem(
                         append(song.album)
                     }
                 },
-                color = Color.Gray,
+                color = Color.White.copy(alpha = 0.65f),
                 fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -128,8 +158,8 @@ fun SongRowItem(
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = song.duration,
-                    color = Color.DarkGray,
-                    fontSize = 12.sp
+                    color = Color.White.copy(alpha = 0.45f),
+                    fontSize = 11.sp
                 )
             }
         }
@@ -154,19 +184,15 @@ fun SongRowItem(
             }
         }
 
-        IconButton(
-            onClick = {
-                if (isLiked) {
-                    libraryViewModel.unlikeSong(song.videoId)
-                } else {
-                    libraryViewModel.likeSong(song)
-                }
-            }
-        ) {
+        IconButton(onClick = { toggleLike() }) {
             Icon(
-                imageVector = if (isLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                contentDescription = if (isLiked) "Unlike" else "Like",
-                tint = Color.White
+                imageVector = if (effectiveLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                contentDescription = if (effectiveLiked) "Unlike" else "Like",
+                tint = if (effectiveLiked) Color(0xFFFF6B81) else Color.White.copy(alpha = 0.85f),
+                modifier = Modifier.graphicsLayer {
+                    scaleX = heartScale
+                    scaleY = heartScale
+                }
             )
         }
 
@@ -175,7 +201,7 @@ fun SongRowItem(
                 Icon(
                     imageVector = Icons.Default.MoreVert,
                     contentDescription = "More options",
-                    tint = Color.LightGray
+                    tint = Color.White.copy(alpha = 0.75f)
                 )
             }
 
@@ -220,23 +246,19 @@ fun SongRowItem(
                 DropdownMenuItem(
                     text = {
                         Text(
-                            text = if (isLiked) "Unlike" else "Like",
+                            text = if (effectiveLiked) "Unlike" else "Like",
                             color = Color.White
                         )
                     },
                     onClick = {
-                        if (isLiked) {
-                            libraryViewModel.unlikeSong(song.videoId)
-                        } else {
-                            libraryViewModel.likeSong(song)
-                        }
+                        toggleLike()
                         showMenu = false
                     },
                     leadingIcon = {
                         Icon(
-                            imageVector = if (isLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                            imageVector = if (effectiveLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                             contentDescription = null,
-                            tint = Color.White
+                            tint = if (effectiveLiked) Color(0xFFFF6B81) else Color.White
                         )
                     }
                 )

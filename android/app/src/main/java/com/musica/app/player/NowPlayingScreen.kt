@@ -1,6 +1,8 @@
 package com.musica.app.ui.player
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -135,15 +137,24 @@ fun NowPlayingScreen(
     )
 
     val currentSongId = currentSong?.videoId
-    val isLiked by if (currentSongId != null) {
-        libraryViewModel
-            .isLiked(currentSongId)
-            .collectAsState()
-    } else {
-        remember {
-            mutableStateOf(false)
+    val likedFlow = remember(currentSongId) {
+        if (currentSongId != null) libraryViewModel.isLiked(currentSongId) else null
+    }
+    val dbIsLiked = likedFlow?.collectAsState()?.value ?: false
+
+    // Optimistic state prevents Room emission lag from flickering the heart icon
+    var optimisticLiked by remember(currentSongId) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(dbIsLiked) {
+        if (optimisticLiked == dbIsLiked) {
+            optimisticLiked = null
         }
     }
+    val effectiveLiked = optimisticLiked ?: dbIsLiked
+    val heartScale by animateFloatAsState(
+        targetValue = if (effectiveLiked) 1.15f else 1.0f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 500f),
+        label = "np_heart_scale"
+    )
 
     var showQueue by remember {
         mutableStateOf(false)
@@ -425,23 +436,30 @@ fun NowPlayingScreen(
                         .clip(RoundedCornerShape(12.dp))
                         .background(Color.White)
                         .clickable {
-                            if (isLiked) {
-                                libraryViewModel.unlikeSong(currentSong.videoId)
-                            } else {
+                            val next = !effectiveLiked
+                            optimisticLiked = next
+                            if (next) {
                                 libraryViewModel.likeSong(currentSong)
+                            } else {
+                                libraryViewModel.unlikeSong(currentSong.videoId)
                             }
                         },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = if (isLiked) {
+                        imageVector = if (effectiveLiked) {
                             Icons.Default.Favorite
                         } else {
                             Icons.Default.FavoriteBorder
                         },
-                        contentDescription = if (isLiked) "Unlike" else "Like",
-                        tint = if (isLiked) Color(0xFFE53935) else Color.Black,
-                        modifier = Modifier.size(22.dp)
+                        contentDescription = if (effectiveLiked) "Unlike" else "Like",
+                        tint = if (effectiveLiked) Color(0xFFE53935) else Color.Black,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .graphicsLayer {
+                                scaleX = heartScale
+                                scaleY = heartScale
+                            }
                     )
                 }
             }
