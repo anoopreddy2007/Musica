@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -39,9 +40,11 @@ class StatsViewModel(
 
     init {
         viewModelScope.launch {
-            repository.getTop50Songs(StatsPeriod.ALL_TIME).collect {
-                syncTop50Playlist()
-            }
+            repository.getTop50Songs(StatsPeriod.ALL_TIME)
+                .distinctUntilChangedBy { list -> list.map { it.videoId to it.playCount } }
+                .collect {
+                    _top50PlaylistId.value = repository.syncTop50Playlist()
+                }
         }
     }
 

@@ -24,21 +24,16 @@ interface HistoryDao {
     @Query("""
         SELECT
             h.videoId AS videoId,
-            h.title AS title,
-            h.artists AS artists,
-            h.album AS album,
-            h.duration AS duration,
-            h.thumbnail AS thumbnail,
+            MAX(h.title) AS title,
+            MAX(h.artists) AS artists,
+            MAX(h.album) AS album,
+            MAX(h.duration) AS duration,
+            MAX(h.thumbnail) AS thumbnail,
             COUNT(*) AS playCount,
             MAX(h.playedAt) AS lastPlayedAt
         FROM play_history h
-        GROUP BY
-            h.videoId,
-            h.title,
-            h.artists,
-            h.album,
-            h.duration,
-            h.thumbnail
+        WHERE h.videoId != ''
+        GROUP BY h.videoId
         ORDER BY
             playCount DESC,
             lastPlayedAt DESC
@@ -49,22 +44,16 @@ interface HistoryDao {
     @Query("""
         SELECT
             h.videoId AS videoId,
-            h.title AS title,
-            h.artists AS artists,
-            h.album AS album,
-            h.duration AS duration,
-            h.thumbnail AS thumbnail,
+            MAX(h.title) AS title,
+            MAX(h.artists) AS artists,
+            MAX(h.album) AS album,
+            MAX(h.duration) AS duration,
+            MAX(h.thumbnail) AS thumbnail,
             COUNT(*) AS playCount,
             MAX(h.playedAt) AS lastPlayedAt
         FROM play_history h
-        WHERE h.playedAt >= :sinceTimestamp
-        GROUP BY
-            h.videoId,
-            h.title,
-            h.artists,
-            h.album,
-            h.duration,
-            h.thumbnail
+        WHERE h.videoId != '' AND h.playedAt >= :sinceTimestamp
+        GROUP BY h.videoId
         ORDER BY
             playCount DESC,
             lastPlayedAt DESC
