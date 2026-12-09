@@ -70,7 +70,9 @@ import com.musica.app.data.local.CsvHelper
 import com.musica.app.data.local.CsvImportSummary
 import com.musica.app.data.local.CsvParseResult
 import com.musica.app.data.local.PlaylistEntity
+import com.musica.app.data.local.toSong
 import com.musica.app.navigation.Screen
+import com.musica.app.ui.components.PlaylistCoverImage
 import kotlinx.coroutines.launch
 
 private data class LibraryAction(
@@ -314,9 +316,18 @@ fun LibraryScreen(
                     items = playlists,
                     key = { playlist -> playlist.id }
                 ) { playlist ->
+                    val playlistSongs by remember(playlist.id) {
+                        libraryViewModel.getPlaylistSongs(playlist.id)
+                    }.collectAsStateWithLifecycle(initialValue = emptyList())
+
+                    val firstSong = remember(playlistSongs) {
+                        playlistSongs.firstOrNull()?.toSong()
+                    }
+
                     PlaylistRow(
-                        playlistId = playlist.id,
                         playlistName = playlist.name,
+                        songCount = playlistSongs.size,
+                        firstSong = firstSong,
                         onClick = {
                             navController.navigate("playlist/${playlist.id}")
                         },
@@ -701,13 +712,14 @@ private fun LibraryTab(
 }
 
 // =====================================================
-// PLAYLIST ROW
+// PLAYLIST ROW (FIRST SONG ARTWORK AS COVER)
 // =====================================================
 
 @Composable
 private fun PlaylistRow(
-    playlistId: Long,
     playlistName: String,
+    songCount: Int,
+    firstSong: com.musica.app.data.model.Song?,
     onClick: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit
@@ -722,20 +734,13 @@ private fun PlaylistRow(
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(64.dp)
-                .clip(RoundedCornerShape(9.dp))
-                .background(Color(0xFF202020)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Default.LibraryMusic,
-                contentDescription = "Playlist",
-                tint = Color.LightGray,
-                modifier = Modifier.size(28.dp)
-            )
-        }
+        PlaylistCoverImage(
+            firstSong = firstSong,
+            contentDescription = playlistName,
+            size = 64.dp,
+            cornerRadius = 9.dp,
+            iconSize = 28.dp
+        )
 
         Spacer(modifier = Modifier.width(13.dp))
 
@@ -752,7 +757,7 @@ private fun PlaylistRow(
             Spacer(modifier = Modifier.height(3.dp))
 
             Text(
-                text = "Playlist",
+                text = if (songCount == 1) "1 song" else "$songCount songs",
                 color = Color.Gray,
                 fontSize = 13.sp
             )

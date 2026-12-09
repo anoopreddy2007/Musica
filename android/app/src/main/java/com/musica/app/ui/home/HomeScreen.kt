@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
@@ -52,6 +51,7 @@ import com.musica.app.data.local.PlaylistEntity
 import com.musica.app.data.local.toSong
 import com.musica.app.data.model.Song
 import com.musica.app.navigation.Screen
+import com.musica.app.ui.components.PlaylistCoverImage
 import com.musica.app.ui.library.LibraryViewModel
 import com.musica.app.ui.player.PlaybackViewModel
 import com.musica.app.util.ThumbnailUtils
@@ -208,8 +208,17 @@ fun HomeScreen(
                             items = playlists.sortedByDescending { it.createdAt },
                             key = { it.id }
                         ) { playlist ->
+                            val playlistSongs by remember(playlist.id) {
+                                libraryViewModel.getPlaylistSongs(playlist.id)
+                            }.collectAsState(initial = emptyList())
+
+                            val firstSong = remember(playlistSongs) {
+                                playlistSongs.firstOrNull()?.toSong()
+                            }
+
                             HomePlaylistCard(
                                 playlist = playlist,
+                                firstSong = firstSong,
                                 onClick = {
                                     navController.navigate("playlist/${playlist.id}")
                                 }
@@ -416,6 +425,7 @@ private fun ListeningCard(
 @Composable
 private fun HomePlaylistCard(
     playlist: PlaylistEntity,
+    firstSong: Song?,
     onClick: () -> Unit
 ) {
     Column(
@@ -423,20 +433,13 @@ private fun HomePlaylistCard(
             .width(145.dp)
             .clickable { onClick() }
     ) {
-        Box(
-            modifier = Modifier
-                .size(145.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF202020)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Default.LibraryMusic,
-                contentDescription = playlist.name,
-                tint = Color.LightGray,
-                modifier = Modifier.size(44.dp)
-            )
-        }
+        PlaylistCoverImage(
+            firstSong = firstSong,
+            contentDescription = playlist.name,
+            size = 145.dp,
+            cornerRadius = 14.dp,
+            iconSize = 44.dp
+        )
 
         Spacer(modifier = Modifier.height(8.dp))
 
