@@ -4,9 +4,10 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,25 +19,22 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Album
-import androidx.compose.material.icons.filled.ArtTrack
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QueryStats
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
@@ -62,6 +60,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -71,37 +71,10 @@ import com.musica.app.data.local.CsvImportSummary
 import com.musica.app.data.local.CsvParseResult
 import com.musica.app.data.local.PlaylistEntity
 import com.musica.app.data.local.toSong
+import com.musica.app.data.model.Song
 import com.musica.app.navigation.Screen
 import com.musica.app.ui.components.PlaylistCoverImage
 import kotlinx.coroutines.launch
-
-private data class LibraryAction(
-    val title: String,
-    val subtitle: String,
-    val icon: ImageVector,
-    val route: String
-)
-
-private val actions = listOf(
-    LibraryAction(
-        title = "Liked Songs",
-        subtitle = "Your favorite music",
-        icon = Icons.Default.Favorite,
-        route = "liked_songs"
-    ),
-    LibraryAction(
-        title = "History",
-        subtitle = "Recently played",
-        icon = Icons.Default.History,
-        route = "history"
-    ),
-    LibraryAction(
-        title = "Stats",
-        subtitle = "Your listening statistics",
-        icon = Icons.Default.QueryStats,
-        route = "stats"
-    )
-)
 
 @Composable
 fun LibraryScreen(
@@ -112,6 +85,7 @@ fun LibraryScreen(
     val scope = rememberCoroutineScope()
     val playlists by libraryViewModel.playlists.collectAsStateWithLifecycle()
 
+    var sortAscending by remember { mutableStateOf(false) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var createName by remember { mutableStateOf("") }
 
@@ -131,6 +105,11 @@ fun LibraryScreen(
     var isImportingFromUrl by remember { mutableStateOf(false) }
     var urlImportProgress by remember { mutableStateOf("") }
     var urlImportSummary by remember { mutableStateOf<UrlPlaylistImportSummary?>(null) }
+
+    val sortedPlaylists = remember(playlists, sortAscending) {
+        if (sortAscending) playlists.sortedBy { it.createdAt }
+        else playlists.sortedByDescending { it.createdAt }
+    }
 
     val csvImportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -152,22 +131,22 @@ fun LibraryScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(Color.Transparent)
+            .statusBarsPadding()
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
-                top = 16.dp,
-                bottom = 145.dp
+                top = 12.dp,
+                bottom = 165.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(24.dp)
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             // ==========================================
             // HEADER
             // ==========================================
-
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -177,11 +156,21 @@ fun LibraryScreen(
                     Text(
                         text = "Library",
                         color = Color.White,
-                        fontSize = 28.sp,
+                        fontSize = 26.sp,
                         fontWeight = FontWeight.Bold
                     )
 
-                    Row {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = { navController.navigate(Screen.History.route) }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.History,
+                                contentDescription = "History",
+                                tint = Color.White.copy(alpha = 0.85f)
+                            )
+                        }
+
                         IconButton(
                             onClick = {
                                 playlistUrlInput = ""
@@ -192,7 +181,7 @@ fun LibraryScreen(
                             Icon(
                                 imageVector = Icons.Default.Link,
                                 contentDescription = "Import playlist from YouTube or Spotify link",
-                                tint = Color.White
+                                tint = Color.White.copy(alpha = 0.85f)
                             )
                         }
 
@@ -211,7 +200,7 @@ fun LibraryScreen(
                             Icon(
                                 imageVector = Icons.Default.FileUpload,
                                 contentDescription = "Import CSV playlist",
-                                tint = Color.White
+                                tint = Color.White.copy(alpha = 0.85f)
                             )
                         }
 
@@ -221,7 +210,7 @@ fun LibraryScreen(
                             Icon(
                                 imageVector = Icons.Default.Settings,
                                 contentDescription = "Settings",
-                                tint = Color.White
+                                tint = Color.White.copy(alpha = 0.85f)
                             )
                         }
                     }
@@ -229,18 +218,94 @@ fun LibraryScreen(
             }
 
             // ==========================================
-            // QUICK ACTIONS
+            // SORT ROW ("Date added" + Direction Circle)
             // ==========================================
-
             item {
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    items(actions) { action ->
-                        LibraryActionCard(
-                            action = action,
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .border(
+                                BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
+                                RoundedCornerShape(10.dp)
+                            )
+                            .clickable { sortAscending = !sortAscending }
+                            .padding(horizontal = 14.dp, vertical = 9.dp)
+                    ) {
+                        Text(
+                            text = "Date added",
+                            color = Color.White.copy(alpha = 0.85f),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.12f))
+                            .clickable { sortAscending = !sortAscending },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (sortAscending) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,
+                            contentDescription = "Sort order",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            // ==========================================
+            // 2-COLUMN QUICK ACTION TILES
+            // ==========================================
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        LibraryQuickTile(
+                            title = "Liked",
+                            icon = Icons.Default.Favorite,
+                            iconTint = Color(0xFFFF6B81),
+                            modifier = Modifier.weight(1f),
+                            onClick = { navController.navigate(Screen.LikedSongs.route) }
+                        )
+                        LibraryQuickTile(
+                            title = "History",
+                            icon = Icons.Default.History,
+                            iconTint = Color.White,
+                            modifier = Modifier.weight(1f),
+                            onClick = { navController.navigate(Screen.History.route) }
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        LibraryQuickTile(
+                            title = "My top 50",
+                            icon = Icons.Default.QueryStats,
+                            iconTint = Color.White,
+                            modifier = Modifier.weight(1f),
+                            onClick = { navController.navigate(Screen.Stats.route) }
+                        )
+                        LibraryQuickTile(
+                            title = "New playlist",
+                            icon = Icons.Default.Add,
+                            iconTint = Color.White,
+                            modifier = Modifier.weight(1f),
                             onClick = {
-                                navController.navigate(action.route)
+                                createName = ""
+                                showCreateDialog = true
                             }
                         )
                     }
@@ -248,28 +313,8 @@ fun LibraryScreen(
             }
 
             // ==========================================
-            // FILTER TABS
+            // PLAYLISTS HEADER
             // ==========================================
-
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(9.dp)
-                ) {
-                    LibraryTab(text = "Playlists", selected = true)
-                    LibraryTab(text = "Songs", selected = false)
-                    LibraryTab(text = "Albums", selected = false)
-                    LibraryTab(text = "Artists", selected = false)
-                    LibraryTab(text = "Local", selected = false)
-                }
-            }
-
-            // ==========================================
-            // PLAYLIST HEADER
-            // ==========================================
-
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -279,7 +324,7 @@ fun LibraryScreen(
                     Text(
                         text = "Playlists",
                         color = Color.White,
-                        fontSize = 21.sp,
+                        fontSize = 22.sp,
                         fontWeight = FontWeight.Bold
                     )
 
@@ -299,10 +344,9 @@ fun LibraryScreen(
             }
 
             // ==========================================
-            // REAL ROOM PLAYLISTS
+            // 2-COLUMN CIRCULAR PLAYLIST GRID
             // ==========================================
-
-            if (playlists.isEmpty()) {
+            if (sortedPlaylists.isEmpty()) {
                 item {
                     EmptyPlaylistCard(
                         onClick = {
@@ -312,56 +356,47 @@ fun LibraryScreen(
                     )
                 }
             } else {
+                val playlistPairs = sortedPlaylists.chunked(2)
                 items(
-                    items = playlists,
-                    key = { playlist -> playlist.id }
-                ) { playlist ->
-                    val playlistSongs by remember(playlist.id) {
-                        libraryViewModel.getPlaylistSongs(playlist.id)
-                    }.collectAsStateWithLifecycle(initialValue = emptyList())
+                    items = playlistPairs,
+                    key = { pair -> pair.joinToString("_") { it.id.toString() } }
+                ) { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        pair.forEach { playlist ->
+                            val playlistSongs by remember(playlist.id) {
+                                libraryViewModel.getPlaylistSongs(playlist.id)
+                            }.collectAsStateWithLifecycle(initialValue = emptyList())
 
-                    val firstSong = remember(playlistSongs) {
-                        playlistSongs.firstOrNull()?.toSong()
-                    }
+                            val firstSong = remember(playlistSongs) {
+                                playlistSongs.firstOrNull()?.toSong()
+                            }
 
-                    PlaylistRow(
-                        playlistName = playlist.name,
-                        songCount = playlistSongs.size,
-                        firstSong = firstSong,
-                        onClick = {
-                            navController.navigate("playlist/${playlist.id}")
-                        },
-                        onRename = {
-                            renameTarget = playlist
-                            renameText = playlist.name
-                        },
-                        onDelete = {
-                            deleteTarget = playlist
+                            CircularPlaylistItem(
+                                playlistName = playlist.name,
+                                songCount = playlistSongs.size,
+                                firstSong = firstSong,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    navController.navigate("playlist/${playlist.id}")
+                                },
+                                onRename = {
+                                    renameTarget = playlist
+                                    renameText = playlist.name
+                                },
+                                onDelete = {
+                                    deleteTarget = playlist
+                                }
+                            )
                         }
-                    )
+
+                        if (pair.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
                 }
-            }
-
-            // ==========================================
-            // YOUR MUSIC
-            // ==========================================
-
-            item {
-                Text(
-                    text = "Your music",
-                    color = Color.White,
-                    fontSize = 21.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-
-            item {
-                MusicCategoryGrid(
-                    onSongsClick = { },
-                    onAlbumsClick = { },
-                    onArtistsClick = { },
-                    onLocalClick = { }
-                )
             }
         }
     }
@@ -397,10 +432,6 @@ fun LibraryScreen(
             }
         )
     }
-
-    // ==========================================
-    // IMPORT FROM YOUTUBE / SPOTIFY LINK DIALOG
-    // ==========================================
 
     if (showUrlImportDialog) {
         AlertDialog(
@@ -639,167 +670,133 @@ fun LibraryScreen(
     }
 }
 
-// =====================================================
-// ACTION CARD
-// =====================================================
-
 @Composable
-private fun LibraryActionCard(
-    action: LibraryAction,
+private fun LibraryQuickTile(
+    title: String,
+    icon: ImageVector,
+    iconTint: Color,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .width(155.dp)
-            .height(100.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFF181818))
+    Row(
+        modifier = modifier
+            .height(54.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.White.copy(alpha = 0.08f))
+            .border(
+                BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+                RoundedCornerShape(12.dp)
+            )
             .clickable { onClick() }
-            .padding(14.dp),
-        verticalArrangement = Arrangement.SpaceBetween
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
-            imageVector = action.icon,
-            contentDescription = action.title,
-            tint = Color.White,
-            modifier = Modifier.size(24.dp)
+            imageVector = icon,
+            contentDescription = title,
+            tint = iconTint,
+            modifier = Modifier.size(20.dp)
         )
-
-        Column {
-            Text(
-                text = action.title,
-                color = Color.White,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-
-            Spacer(modifier = Modifier.height(2.dp))
-
-            Text(
-                text = action.subtitle,
-                color = Color.Gray,
-                fontSize = 11.sp
-            )
-        }
-    }
-}
-
-// =====================================================
-// TAB
-// =====================================================
-
-@Composable
-private fun LibraryTab(
-    text: String,
-    selected: Boolean
-) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(20.dp))
-            .background(
-                if (selected) Color.White else Color(0xFF181818)
-            )
-            .clickable { }
-            .padding(horizontal = 17.dp, vertical = 9.dp)
-    ) {
+        Spacer(modifier = Modifier.width(12.dp))
         Text(
-            text = text,
-            color = if (selected) Color.Black else Color.LightGray,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium
+            text = title,
+            color = Color.White,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
 
-// =====================================================
-// PLAYLIST ROW (FIRST SONG ARTWORK AS COVER)
-// =====================================================
-
 @Composable
-private fun PlaylistRow(
+private fun CircularPlaylistItem(
     playlistName: String,
     songCount: Int,
-    firstSong: com.musica.app.data.model.Song?,
+    firstSong: Song?,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit
 ) {
     var showMenu by remember { mutableStateOf(false) }
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
             .clickable { onClick() }
-            .padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        PlaylistCoverImage(
-            firstSong = firstSong,
-            contentDescription = playlistName,
-            size = 64.dp,
-            cornerRadius = 9.dp,
-            iconSize = 28.dp
+        Box(contentAlignment = Alignment.TopEnd) {
+            PlaylistCoverImage(
+                firstSong = firstSong,
+                contentDescription = playlistName,
+                size = 152.dp,
+                cornerRadius = 76.dp,
+                iconSize = 44.dp
+            )
+
+            Box {
+                IconButton(
+                    onClick = { showMenu = true },
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.55f))
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.MoreVert,
+                        contentDescription = "Playlist options",
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                DropdownMenu(
+                    expanded = showMenu,
+                    onDismissRequest = { showMenu = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Rename") },
+                        onClick = {
+                            showMenu = false
+                            onRename()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Delete", color = Color(0xFFFF6B6B)) },
+                        onClick = {
+                            showMenu = false
+                            onDelete()
+                        }
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Text(
+            text = playlistName,
+            color = Color.White,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
         )
 
-        Spacer(modifier = Modifier.width(13.dp))
+        Spacer(modifier = Modifier.height(2.dp))
 
-        Column(
-            modifier = Modifier.weight(1f)
-        ) {
-            Text(
-                text = playlistName,
-                color = Color.White,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-
-            Spacer(modifier = Modifier.height(3.dp))
-
-            Text(
-                text = if (songCount == 1) "1 song" else "$songCount songs",
-                color = Color.Gray,
-                fontSize = 13.sp
-            )
-        }
-
-        Box {
-            IconButton(
-                onClick = { showMenu = true }
-            ) {
-                Icon(
-                    imageVector = Icons.Default.MoreVert,
-                    contentDescription = "Playlist options",
-                    tint = Color.LightGray
-                )
-            }
-
-            DropdownMenu(
-                expanded = showMenu,
-                onDismissRequest = { showMenu = false }
-            ) {
-                DropdownMenuItem(
-                    text = { Text("Rename") },
-                    onClick = {
-                        showMenu = false
-                        onRename()
-                    }
-                )
-                DropdownMenuItem(
-                    text = { Text("Delete", color = Color(0xFFFF6B6B)) },
-                    onClick = {
-                        showMenu = false
-                        onDelete()
-                    }
-                )
-            }
-        }
+        Text(
+            text = if (songCount == 1) "1 song" else "$songCount songs",
+            color = Color.White.copy(alpha = 0.62f),
+            fontSize = 12.sp,
+            textAlign = TextAlign.Center
+        )
     }
 }
-
-// =====================================================
-// EMPTY PLAYLIST
-// =====================================================
 
 @Composable
 private fun EmptyPlaylistCard(
@@ -809,7 +806,7 @@ private fun EmptyPlaylistCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFF181818))
+            .background(Color.White.copy(alpha = 0.08f))
             .clickable { onClick() }
             .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -834,163 +831,8 @@ private fun EmptyPlaylistCard(
 
         Text(
             text = "Tap here to create your first playlist",
-            color = Color.Gray,
+            color = Color.White.copy(alpha = 0.62f),
             fontSize = 13.sp
         )
-    }
-}
-
-// =====================================================
-// MUSIC CATEGORY GRID
-// =====================================================
-
-@Composable
-private fun MusicCategoryGrid(
-    onSongsClick: () -> Unit,
-    onAlbumsClick: () -> Unit,
-    onArtistsClick: () -> Unit,
-    onLocalClick: () -> Unit
-) {
-    Column(
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            MusicCategory(
-                title = "Songs",
-                icon = Icons.Default.MusicNote,
-                modifier = Modifier.weight(1f),
-                onClick = onSongsClick
-            )
-
-            MusicCategory(
-                title = "Albums",
-                icon = Icons.Default.Album,
-                modifier = Modifier.weight(1f),
-                onClick = onAlbumsClick
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            MusicCategory(
-                title = "Artists",
-                icon = Icons.Default.Person,
-                modifier = Modifier.weight(1f),
-                onClick = onArtistsClick
-            )
-
-            MusicCategory(
-                title = "Local",
-                icon = Icons.Default.ArtTrack,
-                modifier = Modifier.weight(1f),
-                onClick = onLocalClick
-            )
-        }
-    }
-}
-
-// =====================================================
-// MUSIC CATEGORY
-// =====================================================
-
-@Composable
-private fun MusicCategory(
-    title: String,
-    icon: ImageVector,
-    modifier: Modifier,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = modifier
-            .height(72.dp)
-            .clip(RoundedCornerShape(13.dp))
-            .background(Color(0xFF181818))
-            .clickable { onClick() }
-            .padding(horizontal = 15.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = title,
-            tint = Color.LightGray,
-            modifier = Modifier.size(25.dp)
-        )
-
-        Spacer(modifier = Modifier.width(12.dp))
-
-        Text(
-            text = title,
-            color = Color.White,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Medium
-        )
-    }
-}
-
-// =====================================================
-// MINI PLAYER
-// =====================================================
-
-@Composable
-private fun LibraryMiniPlayer(
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(56.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF181818))
-            .padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(42.dp)
-                .clip(RoundedCornerShape(7.dp))
-                .background(Color(0xFF292929)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Default.MusicNote,
-                contentDescription = null,
-                tint = Color.LightGray
-            )
-        }
-
-        Spacer(modifier = Modifier.width(10.dp))
-
-        Column(
-            modifier = Modifier.weight(1f)
-        ) {
-            Text(
-                text = "Nothing playing",
-                color = Color.White,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-
-            Text(
-                text = "Choose a song to start listening",
-                color = Color.Gray,
-                fontSize = 11.sp
-            )
-        }
-
-        IconButton(
-            onClick = { }
-        ) {
-            Icon(
-                imageVector = Icons.Default.PlayArrow,
-                contentDescription = "Play",
-                tint = Color.White,
-                modifier = Modifier.size(30.dp)
-            )
-        }
     }
 }
