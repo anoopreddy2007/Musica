@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -119,7 +120,7 @@ fun SyncedLyricsView(
             val viewportHeight = listState.layoutInfo.viewportSize.height
             val visibleItem = listState.layoutInfo.visibleItemsInfo
                 .firstOrNull { it.index == activeIndex }
-            val itemHeight = visibleItem?.size ?: 72
+            val itemHeight = visibleItem?.size ?: 64
             val centerOffset = -((viewportHeight - itemHeight) / 2).coerceAtLeast(0)
 
             listState.animateScrollToItem(
@@ -129,7 +130,7 @@ fun SyncedLyricsView(
         }
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
@@ -138,18 +139,20 @@ fun SyncedLyricsView(
                 BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
                 RoundedCornerShape(18.dp)
             )
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
+        val isCompact = maxHeight < 240.dp
+
         when {
             isLoading -> {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator(
                         color = Color.White,
-                        modifier = Modifier.size(28.dp),
+                        modifier = Modifier.size(26.dp),
                         strokeWidth = 2.5.dp
                     )
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = "Loading lyrics...",
                         color = Color.White.copy(alpha = 0.7f),
@@ -162,7 +165,7 @@ fun SyncedLyricsView(
                 Text(
                     text = "No lyrics available for this song",
                     color = Color.White.copy(alpha = 0.65f),
-                    fontSize = 15.sp,
+                    fontSize = 14.sp,
                     textAlign = TextAlign.Center
                 )
             }
@@ -234,8 +237,8 @@ fun SyncedLyricsView(
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(vertical = 36.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        contentPadding = PaddingValues(vertical = if (isCompact) 14.dp else 36.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 10.dp)
                     ) {
                         itemsIndexed(
                             items = activeSyncedLines,
@@ -276,14 +279,27 @@ fun SyncedLyricsView(
                                             syncOffsetMs = line.timestampMs - currentPositionMs
                                         }
                                     )
-                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    .padding(
+                                        horizontal = 10.dp,
+                                        vertical = if (isCompact) 5.dp else 8.dp
+                                    )
                             ) {
                                 Text(
                                     text = line.text,
                                     color = textColor,
-                                    fontSize = if (isActive) 20.sp else 17.sp,
+                                    fontSize = when {
+                                        isActive && isCompact -> 17.sp
+                                        isActive -> 20.sp
+                                        isCompact -> 14.sp
+                                        else -> 17.sp
+                                    },
                                     fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold,
-                                    lineHeight = if (isActive) 26.sp else 23.sp
+                                    lineHeight = when {
+                                        isActive && isCompact -> 22.sp
+                                        isActive -> 26.sp
+                                        isCompact -> 19.sp
+                                        else -> 23.sp
+                                    }
                                 )
                             }
                         }
@@ -295,8 +311,8 @@ fun SyncedLyricsView(
                 val plainLines = lyrics!!.plainLines
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    contentPadding = PaddingValues(vertical = if (isCompact) 10.dp else 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 10.dp)
                 ) {
                     item {
                         Text(
@@ -310,8 +326,8 @@ fun SyncedLyricsView(
                         Text(
                             text = line,
                             color = Color.White.copy(alpha = 0.85f),
-                            fontSize = 16.sp,
-                            lineHeight = 22.sp
+                            fontSize = if (isCompact) 14.sp else 16.sp,
+                            lineHeight = if (isCompact) 20.sp else 22.sp
                         )
                     }
                 }
