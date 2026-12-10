@@ -103,18 +103,124 @@ object PlaylistImporter {
     }
 
     // =========================================================
-    // YOUTUBE / YOUTUBE MUSIC PLAYLIST IMPORT (ANDROID 8–16 SAFE)
+    // YOUTUBE / YOUTUBE MUSIC PLAYLIST IMPORT
     // =========================================================
 
     private fun importYouTubePlaylist(
         rawUrl: String,
         onProgress: (String) -> Unit
     ): Result<PlaylistImportResult> {
-        onProgress("Fetching YouTube playlist...")
         val playlistId = extractYouTubePlaylistId(rawUrl)
             ?: return Result.failure(IllegalArgumentException("Could not find playlist ID in YouTube link."))
 
-        val pageUrl = "https://www.youtube.com/playlist?list=$playlistId&hl=en"
+        if (playlistId.equals("LM", ignoreCase = true)) {
+            return Result.failure(
+                IllegalArgumentException(
+                    "YouTube Music 'Liked Music' (list=LM) is private to your account and cannot be imported via link."
+                )
+            )
+        }
+
+        val sourceLabel = if (rawUrl.contains("music.youtube.com", ignoreCase = true)) {
+            "YouTube Music"
+        } else {
+            "YouTube"
+        }
+
+        // 1. Try NewPipeExtractor first (works across Android 8–16 with desugar_jdk_libs_nio)
+        val newPipeResult = runCatching {
+            importViaNewPipe(playlistId, sourceLabel, onProgress)
+        }.getOrNull()
+
+        if (newPipeResult != null && newPipeResult.isSuccess) {
+            return newPipeResult
+        }
+
+        // 2. Fallback to direct ytInitialData HTML scraping (handles mixes & fallback layouts)
+        return importViaYtInitialData(playlistId, sourceLabel, onProgress)
+    }
+
+    private fun importViaNewPipe(
+        playlistId: String,
+        sourceLabel: String,
+        onProgress: (String) -> Unit
+    ): Result<PlaylistImportResult> {
+        onProgress("Fetching $sourceLabel playlist...")
+        val canonicalUrl = "https://www.youtube.com/playlist?list=$playlistId"
+        val extractor = ServiceList.YouTube.getPlaylistExtractor(canonicalUrl)
+        extractor.fetchPage()
+
+        val playlistTitle = extractor.name?.takeIf { it.isNotBlank() } ?: "$sourceLabel Playlist"
+        val songs = mutableListOf<Song>()
+        val seenIds = mutableSetOf<String>()
+        var failedCount = 0
+
+        fun collectItems(items: List<StreamInfoItem>) {
+            for (item in items) {
+                if (songs.size >= MAX_PLAYLIST_TRACKS) break
+                val videoId = extractVideoIdFromUrl(item.url)
+                if (videoId.isNullOrBlank()) {
+                    failedCount++
+                    continue
+                }
+                if (!seenIds.add(videoId)) continue
+
+                val thumb = item.thumbnails.maxByOrNull { it.width }?.url
+                    ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+                val artistList = item.uploaderName
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { listOf(it.removeSuffix(" - Topic").trim()) }
+                    ?: emptyList()
+
+                songs.add(
+                    Song(
+                        videoId = videoId,
+                        title = item.name ?: "Unknown Title",
+                        artists = artistList,
+                        album = null,
+                        duration = formatDuration(item.duration),
+                        thumbnail = thumb
+                    )
+                )
+            }
+        }
+
+        var page = extractor.initialPage
+        collectItems(page.items)
+        onProgress("Fetched ${songs.size} tracks...")
+
+        while (page.hasNextPage() && songs.size < MAX_PLAYLIST_TRACKS) {
+            page = extractor.getPage(page.nextPage)
+            collectItems(page.items)
+            onProgress("Fetched ${songs.size} tracks...")
+        }
+
+        if (songs.isEmpty()) {
+            return Result.failure(Exception("No playable songs found in this $sourceLabel playlist."))
+        }
+
+        return Result.success(
+            PlaylistImportResult(
+                source = sourceLabel,
+                detectedPlaylistName = playlistTitle.take(80),
+                songs = songs,
+                failedTracks = failedCount
+            )
+        )
+    }
+
+    private fun importViaYtInitialData(
+        playlistId: String,
+        sourceLabel: String,
+        onProgress: (String) -> Unit
+    ): Result<PlaylistImportResult> {
+        onProgress("Reading $sourceLabel page...")
+        val pageUrl = if (playlistId.startsWith("RD")) {
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=$playlistId&hl=en"
+        } else {
+            "https://www.youtube.com/playlist?list=$playlistId&hl=en"
+        }
+
         val request = Request.Builder()
             .url(pageUrl)
             .header(
@@ -126,13 +232,13 @@ object PlaylistImporter {
 
         val html = httpClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
-                throw Exception("Could not load YouTube playlist (HTTP ${response.code}). Make sure it is Public or Unlisted.")
+                throw Exception("Could not load playlist (HTTP ${response.code}). Make sure it is Public or Unlisted.")
             }
             response.body?.string().orEmpty()
         }
 
         val initialDataJson = extractYtInitialData(html)
-            ?: throw Exception("Could not read playlist metadata from YouTube. Ensure the playlist is Public or Unlisted.")
+            ?: throw Exception("Could not read playlist metadata. Ensure the playlist is Public or Unlisted.")
 
         val root = JSONObject(initialDataJson)
         val playlistTitle = root
@@ -140,13 +246,13 @@ object PlaylistImporter {
             ?.optJSONObject("playlistMetadataRenderer")
             ?.optString("title")
             ?.takeIf { it.isNotBlank() }
-            ?: "YouTube Playlist"
+            ?: "$sourceLabel Playlist"
 
         val songs = mutableListOf<Song>()
         val seenIds = mutableSetOf<String>()
-        var failedCount = 0
 
-        val contents = root
+        // Standard playlist contents
+        val standardContents = root
             .optJSONObject("contents")
             ?.optJSONObject("twoColumnBrowseResultsRenderer")
             ?.optJSONArray("tabs")
@@ -161,62 +267,82 @@ object PlaylistImporter {
             ?.optJSONObject(0)
             ?.optJSONObject("playlistVideoListRenderer")
             ?.optJSONArray("contents")
-            ?: JSONArray()
 
-        for (i in 0 until contents.length()) {
-            if (songs.size >= MAX_PLAYLIST_TRACKS) break
-            val renderer = contents.optJSONObject(i)
-                ?.optJSONObject("playlistVideoRenderer")
-                ?: continue
-
-            val videoId = renderer.optString("videoId").trim()
-            if (videoId.isBlank()) {
-                failedCount++
-                continue
+        if (standardContents != null) {
+            for (i in 0 until standardContents.length()) {
+                if (songs.size >= MAX_PLAYLIST_TRACKS) break
+                val renderer = standardContents.optJSONObject(i)
+                    ?.optJSONObject("playlistVideoRenderer")
+                    ?: continue
+                parseVideoRenderer(renderer, seenIds)?.let { songs.add(it) }
             }
-            if (!seenIds.add(videoId)) continue
+        }
 
-            val title = extractRunsText(renderer.optJSONObject("title"))
-                .ifBlank { "Unknown Title" }
-            val channel = extractRunsText(renderer.optJSONObject("shortBylineText"))
-                .removeSuffix(" - Topic")
-                .trim()
-            val durationText = extractRunsText(renderer.optJSONObject("lengthText"))
-                .takeIf { it.isNotBlank() }
-                ?: parseLengthSeconds(renderer.optString("lengthSeconds"))
+        // Mix / Radio panel contents (for RD... / RDCLAK5uy_... YouTube Music playlists)
+        if (songs.isEmpty()) {
+            val panelContents = root
+                .optJSONObject("contents")
+                ?.optJSONObject("twoColumnWatchNextResults")
+                ?.optJSONObject("playlist")
+                ?.optJSONObject("playlist")
+                ?.optJSONArray("contents")
 
-            val thumbs = renderer.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
-            val bestThumb = thumbs
-                ?.optJSONObject((thumbs.length() - 1).coerceAtLeast(0))
-                ?.optString("url")
-                ?.takeIf { it.isNotBlank() }
-                ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
-
-            songs.add(
-                Song(
-                    videoId = videoId,
-                    title = title,
-                    artists = if (channel.isNotBlank()) listOf(channel) else emptyList(),
-                    album = null,
-                    duration = durationText,
-                    thumbnail = bestThumb
-                )
-            )
+            if (panelContents != null) {
+                for (i in 0 until panelContents.length()) {
+                    if (songs.size >= MAX_PLAYLIST_TRACKS) break
+                    val renderer = panelContents.optJSONObject(i)
+                        ?.optJSONObject("playlistPanelVideoRenderer")
+                        ?: continue
+                    parseVideoRenderer(renderer, seenIds)?.let { songs.add(it) }
+                }
+            }
         }
 
         onProgress("Fetched ${songs.size} tracks...")
 
         if (songs.isEmpty()) {
-            return Result.failure(Exception("No playable songs found in this YouTube playlist."))
+            return Result.failure(
+                Exception("No playable songs found. Make sure the playlist is set to Public or Unlisted.")
+            )
         }
 
         return Result.success(
             PlaylistImportResult(
-                source = "YouTube",
+                source = sourceLabel,
                 detectedPlaylistName = playlistTitle.take(80),
                 songs = songs,
-                failedTracks = failedCount
+                failedTracks = 0
             )
+        )
+    }
+
+    private fun parseVideoRenderer(renderer: JSONObject, seenIds: MutableSet<String>): Song? {
+        val videoId = renderer.optString("videoId").trim()
+        if (videoId.isBlank() || !seenIds.add(videoId)) return null
+
+        val title = extractRunsText(renderer.optJSONObject("title")).ifBlank { "Unknown Title" }
+        val channel = extractRunsText(renderer.optJSONObject("shortBylineText"))
+            .ifBlank { extractRunsText(renderer.optJSONObject("longBylineText")) }
+            .removeSuffix(" - Topic")
+            .trim()
+        val durationText = extractRunsText(renderer.optJSONObject("lengthText"))
+            .takeIf { it.isNotBlank() }
+            ?: parseLengthSeconds(renderer.optString("lengthSeconds"))
+
+        val thumbs = renderer.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
+        val bestThumb = thumbs
+            ?.optJSONObject((thumbs.length() - 1).coerceAtLeast(0))
+            ?.optString("url")
+            ?.takeIf { it.isNotBlank() }
+            ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+
+        return Song(
+            videoId = videoId,
+            title = title,
+            artists = if (channel.isNotBlank()) listOf(channel) else emptyList(),
+            album = null,
+            duration = durationText,
+            thumbnail = bestThumb
         )
     }
 
