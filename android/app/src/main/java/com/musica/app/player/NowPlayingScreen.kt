@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -28,7 +30,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Favorite
@@ -36,13 +41,10 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.VolumeOff
-import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -260,6 +262,7 @@ fun NowPlayingScreen(
                 .fillMaxSize()
                 .background(backgroundBrush)
                 .statusBarsPadding()
+                .navigationBarsPadding()
         ) {
             IconButton(
                 onClick = onBack,
@@ -268,7 +271,7 @@ fun NowPlayingScreen(
                     .padding(12.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Default.ArrowBack,
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = "Back",
                     tint = Color.White
                 )
@@ -289,24 +292,24 @@ fun NowPlayingScreen(
             .fillMaxSize()
             .background(backgroundBrush)
             .statusBarsPadding()
+            .navigationBarsPadding()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 22.dp)
+                .padding(horizontal = 22.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
             // Top bar ("Now Playing" + subtitle + Lyrics toggle)
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
                     onClick = onBack
                 ) {
                     Icon(
-                        imageVector = Icons.Default.ArrowBack,
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back",
                         tint = Color.White
                     )
@@ -344,417 +347,421 @@ fun NowPlayingScreen(
                 }
             }
 
-            Spacer(
-                modifier = Modifier.height(20.dp)
-            )
+            Spacer(modifier = Modifier.height(10.dp))
 
-            // Center Stage: Either Time-Synced Lyrics Card OR High-Res Album Art Card
-            if (showLyrics) {
-                SyncedLyricsView(
-                    song = currentSong,
-                    currentPositionMs = position,
-                    durationMs = duration,
-                    albumTheme = albumTheme,
-                    onSeekTo = { targetMs ->
-                        position = targetMs
-                        playbackViewModel.seekTo(targetMs)
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(330.dp)
-                )
-            } else {
-                var thumbModel by remember(highResThumb) { mutableStateOf<Any?>(highResThumb) }
+            // Center Stage: Flexible weight so controls below never clip on shorter screens
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .heightIn(min = 150.dp, max = 330.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                if (showLyrics) {
+                    SyncedLyricsView(
+                        song = currentSong,
+                        currentPositionMs = position,
+                        durationMs = duration,
+                        albumTheme = albumTheme,
+                        onSeekTo = { targetMs ->
+                            position = targetMs
+                            playbackViewModel.seekTo(targetMs)
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    var thumbModel by remember(highResThumb) { mutableStateOf<Any?>(highResThumb) }
 
-                AsyncImage(
-                    model = thumbModel,
-                    contentDescription = currentSong.title,
-                    onError = {
-                        val fallback = ThumbnailUtils.fallbackUrl(currentSong.videoId)
-                        if (thumbModel != fallback) {
-                            thumbModel = fallback
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(330.dp)
-                        .shadow(20.dp, RoundedCornerShape(18.dp))
-                        .clip(RoundedCornerShape(18.dp)),
-                    contentScale = ContentScale.Crop
-                )
+                    AsyncImage(
+                        model = thumbModel,
+                        contentDescription = currentSong.title,
+                        onError = {
+                            val fallback = ThumbnailUtils.fallbackUrl(currentSong.videoId)
+                            if (thumbModel != fallback) {
+                                thumbModel = fallback
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .shadow(20.dp, RoundedCornerShape(18.dp))
+                            .clip(RoundedCornerShape(18.dp)),
+                        contentScale = ContentScale.Crop
+                    )
+                }
             }
 
-            Spacer(
-                modifier = Modifier.height(26.dp)
-            )
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // Song title, artist & white rounded Like pill
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+            // Bottom Controls Section (always pinned inside viewport)
+            Column(
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Column(
-                    modifier = Modifier.weight(1f)
+                // Song title, artist & white rounded Like pill
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = currentSong.title,
-                        color = Color.White,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-
-                    Spacer(
-                        modifier = Modifier.height(4.dp)
-                    )
-
-                    Text(
-                        text = currentSong.artists.joinToString(", "),
-                        color = Color.White.copy(alpha = 0.75f),
-                        fontSize = 15.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-
-                    if (!currentSong.album.isNullOrBlank()) {
+                    Column(
+                        modifier = Modifier.weight(1f)
+                    ) {
                         Text(
-                            text = currentSong.album ?: "",
-                            color = Color.White.copy(alpha = 0.50f),
-                            fontSize = 13.sp,
+                            text = currentSong.title,
+                            color = Color.White,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+
+                        Spacer(modifier = Modifier.height(2.dp))
+
+                        Text(
+                            text = currentSong.artists.joinToString(", "),
+                            color = Color.White.copy(alpha = 0.75f),
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        if (!currentSong.album.isNullOrBlank()) {
+                            Text(
+                                text = currentSong.album ?: "",
+                                color = Color.White.copy(alpha = 0.50f),
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
-                }
 
-                Spacer(modifier = Modifier.width(12.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
 
-                Box(
-                    modifier = Modifier
-                        .size(width = 48.dp, height = 42.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color.White)
-                        .clickable {
-                            val next = !effectiveLiked
-                            optimisticLiked = next
-                            if (next) {
-                                libraryViewModel.likeSong(currentSong)
-                            } else {
-                                libraryViewModel.unlikeSong(currentSong.videoId)
-                            }
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = if (effectiveLiked) {
-                            Icons.Default.Favorite
-                        } else {
-                            Icons.Default.FavoriteBorder
-                        },
-                        contentDescription = if (effectiveLiked) "Unlike" else "Like",
-                        tint = if (effectiveLiked) Color(0xFFE53935) else Color.Black,
+                    Box(
                         modifier = Modifier
-                            .size(22.dp)
-                            .graphicsLayer {
-                                scaleX = heartScale
-                                scaleY = heartScale
-                            }
-                    )
-                }
-            }
-
-            Spacer(
-                modifier = Modifier.height(20.dp)
-            )
-
-            // Progress Slider
-            val safeDuration = duration.coerceAtLeast(1L)
-
-            Slider(
-                value = position
-                    .toFloat()
-                    .coerceIn(0f, safeDuration.toFloat()),
-                onValueChange = {
-                    position = it.toLong()
-                },
-                onValueChangeFinished = {
-                    playbackViewModel.seekTo(position)
-                },
-                valueRange = 0f..safeDuration.toFloat(),
-                colors = SliderDefaults.colors(
-                    thumbColor = Color.White,
-                    activeTrackColor = Color.White,
-                    inactiveTrackColor = Color.White.copy(alpha = 0.25f)
-                ),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = formatTime(position),
-                    color = Color.White.copy(alpha = 0.72f),
-                    fontSize = 12.sp
-                )
-
-                Text(
-                    text = formatTime(duration),
-                    color = Color.White.copy(alpha = 0.72f),
-                    fontSize = 12.sp
-                )
-            }
-
-            Spacer(
-                modifier = Modifier.height(18.dp)
-            )
-
-            // Primary Transport Row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(62.dp)
-                        .clip(CircleShape)
-                        .background(albumTheme.surfaceElevated)
-                        .clickable {
-                            playbackViewModel.previousSong()
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.SkipPrevious,
-                        contentDescription = "Previous",
-                        tint = Color.White,
-                        modifier = Modifier.size(30.dp)
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(74.dp)
-                        .shadow(12.dp, RoundedCornerShape(24.dp))
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(Color.White)
-                        .clickable {
-                            playbackViewModel.togglePlayPause()
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (isLoading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(28.dp),
-                            color = Color.Black
-                        )
-                    } else {
-                        Icon(
-                            imageVector = if (isPlaying) {
-                                Icons.Default.Pause
-                            } else {
-                                Icons.Default.PlayArrow
+                            .size(width = 48.dp, height = 42.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White)
+                            .clickable {
+                                val next = !effectiveLiked
+                                optimisticLiked = next
+                                if (next) {
+                                    libraryViewModel.likeSong(currentSong)
+                                } else {
+                                    libraryViewModel.unlikeSong(currentSong.videoId)
+                                }
                             },
-                            contentDescription = if (isPlaying) "Pause" else "Play",
-                            tint = Color.Black,
-                            modifier = Modifier.size(36.dp)
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (effectiveLiked) {
+                                Icons.Default.Favorite
+                            } else {
+                                Icons.Default.FavoriteBorder
+                            },
+                            contentDescription = if (effectiveLiked) "Unlike" else "Like",
+                            tint = if (effectiveLiked) Color(0xFFE53935) else Color.Black,
+                            modifier = Modifier
+                                .size(22.dp)
+                                .graphicsLayer {
+                                    scaleX = heartScale
+                                    scaleY = heartScale
+                                }
                         )
                     }
                 }
 
-                Box(
-                    modifier = Modifier
-                        .size(62.dp)
-                        .clip(CircleShape)
-                        .background(albumTheme.surfaceElevated)
-                        .clickable {
-                            playbackViewModel.nextSong()
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.SkipNext,
-                        contentDescription = "Next",
-                        tint = Color.White,
-                        modifier = Modifier.size(30.dp)
-                    )
-                }
-            }
+                Spacer(modifier = Modifier.height(10.dp))
 
-            Spacer(
-                modifier = Modifier.height(22.dp)
-            )
+                // Progress Slider
+                val safeDuration = duration.coerceAtLeast(1L)
 
-            // Secondary Action Pills Row (Lyrics, Queue, Shuffle, Repeat, Volume)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(
-                            if (showLyrics) albumTheme.accent else albumTheme.surfaceContainer
-                        )
-                        .border(
-                            BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-                            RoundedCornerShape(12.dp)
-                        )
-                        .clickable { showLyrics = !showLyrics },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Lyrics,
-                        contentDescription = "Lyrics",
-                        tint = if (showLyrics) albumTheme.onAccent else Color.White,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(albumTheme.surfaceContainer)
-                        .border(
-                            BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-                            RoundedCornerShape(12.dp)
-                        )
-                        .clickable { showQueue = true },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.QueueMusic,
-                        contentDescription = "Queue",
-                        tint = Color.White,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(
-                            if (shuffleEnabled) albumTheme.accent else albumTheme.surfaceContainer
-                        )
-                        .border(
-                            BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-                            RoundedCornerShape(12.dp)
-                        )
-                        .clickable { playbackViewModel.toggleShuffle() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Shuffle,
-                        contentDescription = "Shuffle",
-                        tint = if (shuffleEnabled) albumTheme.onAccent else Color.White,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(
-                            if (repeatMode != Player.REPEAT_MODE_OFF) {
-                                albumTheme.accent
-                            } else {
-                                albumTheme.surfaceContainer
-                            }
-                        )
-                        .border(
-                            BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-                            RoundedCornerShape(12.dp)
-                        )
-                        .clickable { playbackViewModel.cycleRepeatMode() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Repeat,
-                        contentDescription = "Repeat",
-                        tint = if (repeatMode != Player.REPEAT_MODE_OFF) {
-                            albumTheme.onAccent
-                        } else {
-                            Color.White
-                        },
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-
-                // Inline Volume slider pill
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(46.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(albumTheme.surfaceContainer)
-                        .border(
-                            BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-                            RoundedCornerShape(12.dp)
-                        )
-                        .padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = if (volume <= 0.01f) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
-                        contentDescription = "Volume",
-                        tint = Color.White.copy(alpha = 0.75f),
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Slider(
-                        value = volume,
-                        onValueChange = { playbackViewModel.setVolume(it) },
-                        colors = SliderDefaults.colors(
-                            thumbColor = Color.White,
-                            activeTrackColor = Color.White,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.25f)
-                        ),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-
-            if (repeatMode != Player.REPEAT_MODE_OFF) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = if (repeatMode == Player.REPEAT_MODE_ONE) "Repeat one" else "Repeat queue",
-                    color = Color.White.copy(alpha = 0.65f),
-                    fontSize = 11.sp,
-                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                Slider(
+                    value = position
+                        .toFloat()
+                        .coerceIn(0f, safeDuration.toFloat()),
+                    onValueChange = {
+                        position = it.toLong()
+                    },
+                    onValueChangeFinished = {
+                        playbackViewModel.seekTo(position)
+                    },
+                    valueRange = 0f..safeDuration.toFloat(),
+                    colors = SliderDefaults.colors(
+                        thumbColor = Color.White,
+                        activeTrackColor = Color.White,
+                        inactiveTrackColor = Color.White.copy(alpha = 0.25f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
                 )
-            }
 
-            if (!playbackError.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color(0xFF1F1616), RoundedCornerShape(12.dp))
-                        .padding(12.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = playbackError ?: "",
-                        color = Color(0xFFFFB4AB),
-                        fontSize = 13.sp
+                        text = formatTime(position),
+                        color = Color.White.copy(alpha = 0.72f),
+                        fontSize = 12.sp
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(onClick = { playbackViewModel.retryCurrentSong() }) {
-                            Text("Retry")
+
+                    Text(
+                        text = formatTime(duration),
+                        color = Color.White.copy(alpha = 0.72f),
+                        fontSize = 12.sp
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Primary Transport Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(58.dp)
+                            .clip(CircleShape)
+                            .background(albumTheme.surfaceElevated)
+                            .clickable {
+                                playbackViewModel.previousSong()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.SkipPrevious,
+                            contentDescription = "Previous",
+                            tint = Color.White,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(70.dp)
+                            .shadow(12.dp, RoundedCornerShape(22.dp))
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(Color.White)
+                            .clickable {
+                                playbackViewModel.togglePlayPause()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(26.dp),
+                                color = Color.Black
+                            )
+                        } else {
+                            Icon(
+                                imageVector = if (isPlaying) {
+                                    Icons.Default.Pause
+                                } else {
+                                    Icons.Default.PlayArrow
+                                },
+                                contentDescription = if (isPlaying) "Pause" else "Play",
+                                tint = Color.Black,
+                                modifier = Modifier.size(34.dp)
+                            )
                         }
-                        OutlinedButton(onClick = { playbackViewModel.skipToNext() }) {
-                            Text("Skip", color = Color.White)
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(58.dp)
+                            .clip(CircleShape)
+                            .background(albumTheme.surfaceElevated)
+                            .clickable {
+                                playbackViewModel.nextSong()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.SkipNext,
+                            contentDescription = "Next",
+                            tint = Color.White,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Secondary Action Pills Row (Lyrics, Queue, Shuffle, Repeat, Volume)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (showLyrics) albumTheme.accent else albumTheme.surfaceContainer
+                            )
+                            .border(
+                                BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                                RoundedCornerShape(12.dp)
+                            )
+                            .clickable { showLyrics = !showLyrics },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Lyrics,
+                            contentDescription = "Lyrics",
+                            tint = if (showLyrics) albumTheme.onAccent else Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(albumTheme.surfaceContainer)
+                            .border(
+                                BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                                RoundedCornerShape(12.dp)
+                            )
+                            .clickable { showQueue = true },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                            contentDescription = "Queue",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (shuffleEnabled) albumTheme.accent else albumTheme.surfaceContainer
+                            )
+                            .border(
+                                BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                                RoundedCornerShape(12.dp)
+                            )
+                            .clickable { playbackViewModel.toggleShuffle() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Shuffle,
+                            contentDescription = "Shuffle",
+                            tint = if (shuffleEnabled) albumTheme.onAccent else Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (repeatMode != Player.REPEAT_MODE_OFF) {
+                                    albumTheme.accent
+                                } else {
+                                    albumTheme.surfaceContainer
+                                }
+                            )
+                            .border(
+                                BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                                RoundedCornerShape(12.dp)
+                            )
+                            .clickable { playbackViewModel.cycleRepeatMode() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Repeat,
+                            contentDescription = "Repeat",
+                            tint = if (repeatMode != Player.REPEAT_MODE_OFF) {
+                                albumTheme.onAccent
+                            } else {
+                                Color.White
+                            },
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    // Inline Volume slider pill
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(albumTheme.surfaceContainer)
+                            .border(
+                                BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                                RoundedCornerShape(12.dp)
+                            )
+                            .padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = if (volume <= 0.01f) {
+                                Icons.AutoMirrored.Filled.VolumeOff
+                            } else {
+                                Icons.AutoMirrored.Filled.VolumeUp
+                            },
+                            contentDescription = "Volume",
+                            tint = Color.White.copy(alpha = 0.75f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Slider(
+                            value = volume,
+                            onValueChange = { playbackViewModel.setVolume(it) },
+                            colors = SliderDefaults.colors(
+                                thumbColor = Color.White,
+                                activeTrackColor = Color.White,
+                                inactiveTrackColor = Color.White.copy(alpha = 0.25f)
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                if (repeatMode != Player.REPEAT_MODE_OFF) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = if (repeatMode == Player.REPEAT_MODE_ONE) "Repeat one" else "Repeat queue",
+                        color = Color.White.copy(alpha = 0.65f),
+                        fontSize = 11.sp,
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                    )
+                }
+
+                if (!playbackError.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF1F1616), RoundedCornerShape(12.dp))
+                            .padding(10.dp)
+                    ) {
+                        Text(
+                            text = playbackError ?: "",
+                            color = Color(0xFFFFB4AB),
+                            fontSize = 12.sp
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button(onClick = { playbackViewModel.retryCurrentSong() }) {
+                                Text("Retry")
+                            }
+                            OutlinedButton(onClick = { playbackViewModel.skipToNext() }) {
+                                Text("Skip", color = Color.White)
+                            }
                         }
                     }
                 }
+
+                Spacer(modifier = Modifier.height(6.dp))
             }
         }
     }
