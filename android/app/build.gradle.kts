@@ -32,6 +32,7 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
+        isCoreLibraryDesugaringEnabled = true
     }
 
     buildFeatures {
@@ -40,12 +41,13 @@ android {
 }
 
 dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.4")
 
     // ==============================
     // Jetpack Compose
     // ==============================
     implementation(
-    "com.github.TeamNewPipe:NewPipeExtractor:v0.26.5"
+        "com.github.TeamNewPipe:NewPipeExtractor:v0.26.5"
     )
     implementation(libs.retrofit)
     implementation(libs.retrofitConverterGson)
