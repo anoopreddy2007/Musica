@@ -59,12 +59,15 @@ object ArtistAlbumExtractor {
                 .mapNotNull { item ->
                     val url = item.url ?: return@mapNotNull null
                     val id = extractPlaylistId(url) ?: return@mapNotNull null
+                    val thumb = runCatching {
+                        item.thumbnails.maxByOrNull { it.width }?.url
+                    }.getOrNull()
                     AlbumResult(
                         playlistId = id,
                         url = url,
                         title = item.name ?: "Unknown Album",
                         artistName = item.uploaderName?.removeSuffix(" - Topic")?.trim().orEmpty(),
-                        thumbnailUrl = item.thumbnails.maxByOrNull { it.width }?.url,
+                        thumbnailUrl = thumb,
                         trackCount = item.streamCount
                     )
                 }
@@ -78,15 +81,23 @@ object ArtistAlbumExtractor {
         channelId: String,
         fallbackName: String = ""
     ): ArtistProfile? = withContext(Dispatchers.IO) {
+        var artistName = fallbackName.ifBlank { "Artist" }
+        var avatarUrl: String? = null
+
         try {
             val channelUrl = "https://www.youtube.com/channel/$channelId"
             val channelExtractor = ServiceList.YouTube.getChannelExtractor(channelUrl)
             channelExtractor.fetchPage()
 
-            val artistName = channelExtractor.name?.takeIf { it.isNotBlank() }
-                ?: fallbackName.ifBlank { "Artist" }
-            val avatarUrl = channelExtractor.avatars.maxByOrNull { it.width }?.url
+            artistName = channelExtractor.name?.takeIf { it.isNotBlank() } ?: artistName
+            avatarUrl = runCatching {
+                channelExtractor.avatars.maxByOrNull { it.width }?.url
+            }.getOrNull()
+        } catch (_: Exception) {
+            // Continue with fallbackName if channel page fails to parse
+        }
 
+        try {
             val songSearch = ServiceList.YouTube.getSearchExtractor(
                 artistName,
                 listOf("music_songs"),
@@ -104,24 +115,32 @@ object ArtistAlbumExtractor {
                     } else {
                         listOf(artistName)
                     }
+                    val thumb = runCatching {
+                        item.thumbnails.maxByOrNull { it.width }?.url
+                    }.getOrNull() ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+
                     Song(
                         videoId = videoId,
                         title = item.name ?: "Unknown Title",
                         artists = artistList,
                         album = null,
                         duration = formatDuration(item.duration),
-                        thumbnail = item.thumbnails.maxByOrNull { it.width }?.url
-                            ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+                        thumbnail = thumb
                     )
                 }
                 .distinctBy { it.videoId }
 
             val albums = searchAlbums(artistName)
+            val resolvedAvatar = avatarUrl ?: songs.firstOrNull()?.thumbnail
+
+            if (songs.isEmpty() && albums.isEmpty() && fallbackName.isBlank()) {
+                return@withContext null
+            }
 
             ArtistProfile(
                 channelId = channelId,
                 name = artistName,
-                avatarUrl = avatarUrl,
+                avatarUrl = resolvedAvatar,
                 topSongs = songs.take(5),
                 allSongs = songs,
                 albums = albums
@@ -137,20 +156,41 @@ object ArtistAlbumExtractor {
         fallbackArtist: String = "",
         fallbackThumb: String? = null
     ): AlbumDetail? = withContext(Dispatchers.IO) {
+        val cleanId = playlistId.trim()
+        var title = fallbackTitle.ifBlank { "Album" }
+        var uploader = fallbackArtist
+        var resolvedThumb: String? = fallbackThumb
+        val songs = mutableListOf<Song>()
+
+        // 1. Primary path: YouTube Playlist / OLAK5uy_ Album Extractor
         try {
-            val playlistUrl = "https://www.youtube.com/playlist?list=$playlistId"
+            val playlistUrl = if (cleanId.startsWith("http", ignoreCase = true)) {
+                cleanId
+            } else {
+                "https://www.youtube.com/playlist?list=$cleanId"
+            }
             val extractor = ServiceList.YouTube.getPlaylistExtractor(playlistUrl)
             extractor.fetchPage()
 
-            val title = extractor.name?.takeIf { it.isNotBlank() }
-                ?: fallbackTitle.ifBlank { "Album" }
-            val uploader = extractor.uploaderName?.removeSuffix(" - Topic")?.trim()
+            title = runCatching { extractor.name }
+                .getOrNull()
                 ?.takeIf { it.isNotBlank() }
-                ?: fallbackArtist
+                ?: title
 
-            val songs = mutableListOf<Song>()
-            fun collect(items: List<StreamInfoItem>) {
-                for (item in items) {
+            uploader = runCatching { extractor.uploaderName }
+                .getOrNull()
+                ?.removeSuffix(" - Topic")
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+                ?: uploader
+
+            resolvedThumb = runCatching {
+                extractor.thumbnails.maxByOrNull { it.width }?.url
+            }.getOrNull() ?: resolvedThumb
+
+            fun collect(items: List<*>) {
+                for (raw in items) {
+                    val item = raw as? StreamInfoItem ?: continue
                     val videoId = extractVideoId(item.url) ?: continue
                     val trackArtists = item.uploaderName
                         ?.removeSuffix(" - Topic")
@@ -159,6 +199,10 @@ object ArtistAlbumExtractor {
                         ?.let { listOf(it) }
                         ?: if (uploader.isNotBlank()) listOf(uploader) else emptyList()
 
+                    val itemThumb = runCatching {
+                        item.thumbnails.maxByOrNull { it.width }?.url
+                    }.getOrNull() ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+
                     songs.add(
                         Song(
                             videoId = videoId,
@@ -166,8 +210,7 @@ object ArtistAlbumExtractor {
                             artists = trackArtists,
                             album = title,
                             duration = formatDuration(item.duration),
-                            thumbnail = item.thumbnails.maxByOrNull { it.width }?.url
-                                ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+                            thumbnail = itemThumb
                         )
                     )
                 }
@@ -179,21 +222,66 @@ object ArtistAlbumExtractor {
                 page = extractor.getPage(page.nextPage)
                 collect(page.items)
             }
-
-            val resolvedThumb = extractor.thumbnails.maxByOrNull { it.width }?.url
-                ?: fallbackThumb
-                ?: songs.firstOrNull()?.thumbnail
-
-            AlbumDetail(
-                playlistId = playlistId,
-                title = title,
-                artistName = uploader,
-                thumbnailUrl = resolvedThumb,
-                songs = songs
-            )
         } catch (_: Exception) {
-            null
+            // Fall through to search-based album track recovery if NewPipe fails on OLAK5uy_ header
         }
+
+        // 2. Fallback path: If playlist extractor failed or returned 0 songs, query YouTube Music songs for the album
+        if (songs.isEmpty() && fallbackTitle.isNotBlank()) {
+            try {
+                val searchQuery = listOf(fallbackTitle, fallbackArtist)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" ")
+                val songSearch = ServiceList.YouTube.getSearchExtractor(
+                    searchQuery,
+                    listOf("music_songs"),
+                    ""
+                )
+                songSearch.fetchPage()
+
+                songSearch.initialPage.items
+                    .filterIsInstance<StreamInfoItem>()
+                    .take(15)
+                    .forEach { item ->
+                        val videoId = extractVideoId(item.url) ?: return@forEach
+                        val trackArtists = item.uploaderName
+                            ?.removeSuffix(" - Topic")
+                            ?.trim()
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let { listOf(it) }
+                            ?: if (uploader.isNotBlank()) listOf(uploader) else emptyList()
+
+                        val itemThumb = runCatching {
+                            item.thumbnails.maxByOrNull { it.width }?.url
+                        }.getOrNull() ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+
+                        songs.add(
+                            Song(
+                                videoId = videoId,
+                                title = item.name ?: "Unknown Title",
+                                artists = trackArtists,
+                                album = title,
+                                duration = formatDuration(item.duration),
+                                thumbnail = itemThumb
+                            )
+                        )
+                    }
+            } catch (_: Exception) {
+                // Ignore secondary failure
+            }
+        }
+
+        if (songs.isEmpty()) return@withContext null
+
+        val finalThumb = resolvedThumb ?: songs.firstOrNull()?.thumbnail
+
+        AlbumDetail(
+            playlistId = cleanId,
+            title = title,
+            artistName = uploader,
+            thumbnailUrl = finalThumb,
+            songs = songs.distinctBy { it.videoId }
+        )
     }
 
     private fun extractChannelId(url: String): String? {
@@ -212,15 +300,26 @@ object ArtistAlbumExtractor {
     }
 
     private fun extractPlaylistId(url: String): String? {
-        return Regex("[?&]list=([A-Za-z0-9_-]+)")
+        val listParam = Regex("[?&]list=([A-Za-z0-9_-]+)")
             .find(url)
             ?.groupValues
             ?.getOrNull(1)
+        if (!listParam.isNullOrBlank()) return listParam
+
+        val browseId = Regex("/browse/([A-Za-z0-9_-]+)")
+            .find(url)
+            ?.groupValues
+            ?.getOrNull(1)
+        if (!browseId.isNullOrBlank()) return browseId
+
+        return url.substringAfterLast("/")
+            .substringBefore("?")
+            .takeIf { it.startsWith("OLAK") || it.startsWith("PL") || it.startsWith("MPRE") }
     }
 
     private fun extractVideoId(url: String?): String? {
         if (url.isNullOrBlank()) return null
-        return Regex("(?:v=|youtu\\.be/)([A-Za-z0-9_-]{11})")
+        return Regex("(?:v=|youtu\\.be/|shorts/)([A-Za-z0-9_-]{11})")
             .find(url)
             ?.groupValues
             ?.getOrNull(1)
