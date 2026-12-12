@@ -59,20 +59,11 @@ class SearchViewModel(
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
-    private val _recentSearches = MutableStateFlow(loadInitialRecentSearches())
+    private val _recentSearches = MutableStateFlow(songCache.getRecentSearches())
     val recentSearches: StateFlow<List<String>> = _recentSearches.asStateFlow()
 
     private var searchJob: Job? = null
     private var currentLimit = 20
-
-    private fun loadInitialRecentSearches(): List<String> {
-        val saved = songCache.getRecentSearches()
-        return if (saved.isNotEmpty()) {
-            saved
-        } else {
-            listOf("Arijit Singh", "English hits", "Workout songs")
-        }
-    }
 
     fun selectFilter(filter: SearchFilter) {
         _selectedFilter.value = filter
@@ -103,6 +94,16 @@ class SearchViewModel(
     fun selectRecentSearch(recentQuery: String) {
         _query.value = recentQuery
         search(recentQuery.trim())
+    }
+
+    fun removeRecentSearch(recentQuery: String) {
+        songCache.removeRecentSearch(recentQuery)
+        _recentSearches.value = songCache.getRecentSearches()
+    }
+
+    fun clearRecentSearches() {
+        songCache.clearRecentSearches()
+        _recentSearches.value = emptyList()
     }
 
     fun search(query: String = _query.value.trim()) {
@@ -145,7 +146,7 @@ class SearchViewModel(
                     _isOfflineCache.value = false
                     songCache.saveSearch(query, unique)
                     songCache.addRecentSearch(query)
-                    _recentSearches.value = loadInitialRecentSearches()
+                    _recentSearches.value = songCache.getRecentSearches()
                 }
                 .onFailure { exception ->
                     val cached = songCache.getSearch(query)
