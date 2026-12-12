@@ -18,9 +18,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.musica.app.data.model.Song
 import com.musica.app.util.ThumbnailUtils
 
@@ -32,15 +35,29 @@ fun PlaylistCoverImage(
     cornerRadius: Dp = 10.dp,
     iconSize: Dp = 28.dp
 ) {
-    val highResThumb = remember(firstSong?.videoId, firstSong?.thumbnail) {
+    val context = LocalContext.current
+    val sizePx = with(LocalDensity.current) { size.roundToPx() }
+
+    val primaryUrl = remember(firstSong?.videoId, firstSong?.thumbnail, sizePx) {
         firstSong?.let {
-            ThumbnailUtils.toHighRes(it.thumbnail, it.videoId, targetSizePx = 540)
+            ThumbnailUtils.toHighRes(it.thumbnail, it.videoId, targetSizePx = sizePx.coerceAtLeast(240))
                 ?: it.thumbnail
         }
     }
 
-    var thumbModel by remember(highResThumb) { mutableStateOf<Any?>(highResThumb) }
-    var failedCompletely by remember(highResThumb) { mutableStateOf(false) }
+    var activeUrl by remember(primaryUrl) { mutableStateOf(primaryUrl) }
+    var failedCompletely by remember(primaryUrl) { mutableStateOf(false) }
+
+    val imageRequest = remember(activeUrl, sizePx) {
+        activeUrl?.let { url ->
+            ImageRequest.Builder(context)
+                .data(url)
+                .size(sizePx, sizePx)
+                .crossfade(false)
+                .allowHardware(true)
+                .build()
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -49,14 +66,14 @@ fun PlaylistCoverImage(
             .background(Color(0xFF202020)),
         contentAlignment = Alignment.Center
     ) {
-        if (firstSong != null && thumbModel != null && !failedCompletely) {
+        if (firstSong != null && imageRequest != null && !failedCompletely) {
             AsyncImage(
-                model = thumbModel,
+                model = imageRequest,
                 contentDescription = contentDescription,
                 onError = {
                     val fallback = ThumbnailUtils.fallbackUrl(firstSong.videoId)
-                    if (thumbModel != fallback) {
-                        thumbModel = fallback
+                    if (activeUrl != fallback) {
+                        activeUrl = fallback
                     } else {
                         failedCompletely = true
                     }
