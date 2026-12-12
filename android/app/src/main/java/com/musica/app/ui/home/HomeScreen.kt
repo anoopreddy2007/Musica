@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,12 +54,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.musica.app.data.local.LikedSongEntity
 import com.musica.app.data.local.PlaylistEntity
 import com.musica.app.data.local.toSong
@@ -130,16 +135,21 @@ fun HomeScreen(
         list.take(8)
     }
 
-    val speedDialSongs = remember<List<Song>>(uniqueRecentSongs, likedAsSongs) {
+    val speedDialRows = remember<List<List<Song>>>(uniqueRecentSongs, likedAsSongs) {
         (uniqueRecentSongs + likedAsSongs)
             .distinctBy { it.videoId }
             .take(6)
+            .chunked(3)
     }
 
     val dailyDiscoverSongs = remember<List<Song>>(uniqueRecentSongs, likedAsSongs) {
         (likedAsSongs + uniqueRecentSongs)
             .distinctBy { it.videoId }
             .take(10)
+    }
+
+    val sortedPlaylists = remember(playlists) {
+        playlists.sortedByDescending { it.createdAt }
     }
 
     val isLibraryEmpty =
@@ -159,12 +169,12 @@ fun HomeScreen(
                 top = 12.dp,
                 bottom = 165.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(22.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // ==========================================
             // TOP BAR
             // ==========================================
-            item {
+            item(key = "home_top_bar", contentType = "header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -227,7 +237,7 @@ fun HomeScreen(
             // ==========================================
             // MOOD CHIPS ROW
             // ==========================================
-            item {
+            item(key = "home_mood_chips", contentType = "chips") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -255,8 +265,17 @@ fun HomeScreen(
                                     RoundedCornerShape(10.dp)
                                 )
                                 .clickable {
-                                    selectedMood = if (isSelected) null else mood
-                                    navController.navigate(Screen.Explore.route)
+                                    selectedMood = mood
+                                    navController.currentBackStackEntry
+                                        ?.savedStateHandle
+                                        ?.set("initial_genre", mood)
+                                    navController.navigate(Screen.Explore.route) {
+                                        popUpTo(navController.graph.findStartDestination().id) {
+                                            saveState = true
+                                        }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
                                 }
                                 .padding(horizontal = 14.dp, vertical = 8.dp)
                         ) {
@@ -272,7 +291,7 @@ fun HomeScreen(
             }
 
             if (isLibraryEmpty) {
-                item {
+                item(key = "home_empty_card", contentType = "empty") {
                     EmptyLibraryCard(
                         onSearchClick = { navController.navigate(Screen.Search.route) },
                         onExploreClick = { navController.navigate(Screen.Explore.route) }
@@ -283,13 +302,14 @@ fun HomeScreen(
                 // FEATURED HERO CAROUSEL
                 // ==========================================
                 if (featuredSongs.isNotEmpty()) {
-                    item {
+                    item(key = "home_hero_carousel", contentType = "carousel") {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             items(
                                 items = featuredSongs,
-                                key = { "hero_${it.videoId}" }
+                                key = { "hero_${it.videoId}" },
+                                contentType = { "hero_card" }
                             ) { song ->
                                 FeaturedHeroCard(
                                     song = song,
@@ -301,37 +321,36 @@ fun HomeScreen(
                 }
 
                 // ==========================================
-                // SPEED DIAL (3x2 COMPACT SQUARE GRID)
+                // SPEED DIAL (3x2 VIRTUALIZED GRID)
                 // ==========================================
-                if (speedDialSongs.isNotEmpty()) {
-                    item {
+                if (speedDialRows.isNotEmpty()) {
+                    item(key = "speed_dial_header", contentType = "section_header") {
                         Text(
                             text = "Speed dial",
                             color = Color.White,
                             fontSize = 22.sp,
                             fontWeight = FontWeight.Bold
                         )
+                    }
 
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        val rows = speedDialSongs.chunked(3)
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            rows.forEach { rowSongs ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    rowSongs.forEach { song ->
-                                        SpeedDialTile(
-                                            song = song,
-                                            modifier = Modifier.weight(1f),
-                                            onClick = { playbackViewModel.playSong(song) }
-                                        )
-                                    }
-                                    repeat(3 - rowSongs.size) {
-                                        Spacer(modifier = Modifier.weight(1f))
-                                    }
-                                }
+                    itemsIndexed(
+                        items = speedDialRows,
+                        key = { index, row -> "speed_row_${index}_${row.firstOrNull()?.videoId}" },
+                        contentType = { _, _ -> "speed_dial_row" }
+                    ) { _, rowSongs ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            rowSongs.forEach { song ->
+                                SpeedDialTile(
+                                    song = song,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { playbackViewModel.playSong(song) }
+                                )
+                            }
+                            repeat(3 - rowSongs.size) {
+                                Spacer(modifier = Modifier.weight(1f))
                             }
                         }
                     }
@@ -340,86 +359,89 @@ fun HomeScreen(
                 // ==========================================
                 // LISTEN AGAIN (PLAYLISTS + LIKED MUSIC)
                 // ==========================================
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                text = "YOUR LIBRARY",
-                                color = Color.White.copy(alpha = 0.55f),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 1.sp
-                            )
-                            Text(
-                                text = "Listen again",
-                                color = Color.White,
-                                fontSize = 22.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-
-                        TextButton(
-                            onClick = { navController.navigate(Screen.Library.route) }
+                item(key = "listen_again_section", contentType = "carousel") {
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "See all",
-                                color = Color.White.copy(alpha = 0.78f),
-                                fontSize = 13.sp
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        item(key = "liked_auto_playlist") {
-                            LikedMusicAutoCard(
-                                count = likedSongs.size,
-                                onClick = { navController.navigate(Screen.LikedSongs.route) }
-                            )
-                        }
-
-                        items(
-                            items = playlists.sortedByDescending { it.createdAt },
-                            key = { "home_pl_${it.id}" }
-                        ) { playlist ->
-                            val playlistSongs by remember(playlist.id) {
-                                libraryViewModel.getPlaylistSongs(playlist.id)
-                            }.collectAsState(initial = emptyList())
-
-                            val firstSong = remember(playlistSongs) {
-                                playlistSongs.firstOrNull()?.toSong()
+                            Column {
+                                Text(
+                                    text = "YOUR LIBRARY",
+                                    color = Color.White.copy(alpha = 0.55f),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 1.sp
+                                )
+                                Text(
+                                    text = "Listen again",
+                                    color = Color.White,
+                                    fontSize = 22.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
 
-                            HomePlaylistCard(
-                                playlist = playlist,
-                                songCount = playlistSongs.size,
-                                firstSong = firstSong,
-                                onClick = {
-                                    navController.navigate("playlist/${playlist.id}")
-                                }
-                            )
+                            TextButton(
+                                onClick = { navController.navigate(Screen.Library.route) }
+                            ) {
+                                Text(
+                                    text = "See all",
+                                    color = Color.White.copy(alpha = 0.78f),
+                                    fontSize = 13.sp
+                                )
+                            }
                         }
 
-                        item(key = "create_pl_card") {
-                            CreatePlaylistCard(
-                                onClick = { showCreatePlaylistDialog = true }
-                            )
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            item(key = "liked_auto_playlist", contentType = "playlist_card") {
+                                LikedMusicAutoCard(
+                                    count = likedSongs.size,
+                                    onClick = { navController.navigate(Screen.LikedSongs.route) }
+                                )
+                            }
+
+                            items(
+                                items = sortedPlaylists,
+                                key = { "home_pl_${it.id}" },
+                                contentType = { "playlist_card" }
+                            ) { playlist ->
+                                val playlistSongs by remember(playlist.id) {
+                                    libraryViewModel.getPlaylistSongs(playlist.id)
+                                }.collectAsState(initial = emptyList())
+
+                                val firstSong = remember(playlistSongs) {
+                                    playlistSongs.firstOrNull()?.toSong()
+                                }
+
+                                HomePlaylistCard(
+                                    playlist = playlist,
+                                    songCount = playlistSongs.size,
+                                    firstSong = firstSong,
+                                    onClick = {
+                                        navController.navigate("playlist/${playlist.id}")
+                                    }
+                                )
+                            }
+
+                            item(key = "create_pl_card", contentType = "playlist_card") {
+                                CreatePlaylistCard(
+                                    onClick = { showCreatePlaylistDialog = true }
+                                )
+                            }
                         }
                     }
                 }
 
                 // ==========================================
-                // YOUR DAILY DISCOVER
+                // YOUR DAILY DISCOVER (VIRTUALIZED ITEMS)
                 // ==========================================
                 if (dailyDiscoverSongs.isNotEmpty()) {
-                    item {
+                    item(key = "daily_discover_header", contentType = "section_header") {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -455,22 +477,22 @@ fun HomeScreen(
                                 )
                             }
                         }
+                    }
 
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            dailyDiscoverSongs.forEachIndexed { index, song ->
-                                DiscoverSongCard(
-                                    song = song,
-                                    onClick = {
-                                        playbackViewModel.playSongs(
-                                            dailyDiscoverSongs.drop(index),
-                                            shuffle = false
-                                        )
-                                    }
+                    itemsIndexed(
+                        items = dailyDiscoverSongs,
+                        key = { _, song -> "discover_${song.videoId}" },
+                        contentType = { _, _ -> "discover_song_card" }
+                    ) { index, song ->
+                        DiscoverSongCard(
+                            song = song,
+                            onClick = {
+                                playbackViewModel.playSongs(
+                                    dailyDiscoverSongs.drop(index),
+                                    shuffle = false
                                 )
                             }
-                        }
+                        )
                     }
                 }
             }
@@ -516,10 +538,25 @@ private fun FeaturedHeroCard(
     song: Song,
     onClick: () -> Unit
 ) {
-    val highResThumb = remember(song.videoId, song.thumbnail) {
-        ThumbnailUtils.toHighRes(song.thumbnail, song.videoId, targetSizePx = 720)
+    val context = LocalContext.current
+    val widthPx = with(LocalDensity.current) { 265.dp.roundToPx() }
+    val heightPx = with(LocalDensity.current) { 275.dp.roundToPx() }
+
+    val primaryUrl = remember(song.videoId, song.thumbnail) {
+        ThumbnailUtils.toHighRes(song.thumbnail, song.videoId, targetSizePx = 540)
     }
-    var thumbModel by remember(highResThumb) { mutableStateOf<Any?>(highResThumb) }
+    var activeUrl by remember(primaryUrl) { mutableStateOf(primaryUrl) }
+
+    val imageRequest = remember(activeUrl, widthPx, heightPx) {
+        ImageRequest.Builder(context)
+            .data(activeUrl)
+            .size(widthPx, heightPx)
+            .crossfade(false)
+            .allowHardware(true)
+            .build()
+    }
+
+    val artistText = remember(song.artists) { song.artists.joinToString(", ") }
 
     Box(
         modifier = Modifier
@@ -530,11 +567,11 @@ private fun FeaturedHeroCard(
             .clickable { onClick() }
     ) {
         AsyncImage(
-            model = thumbModel,
+            model = imageRequest,
             contentDescription = song.title,
             onError = {
                 val fallback = ThumbnailUtils.fallbackUrl(song.videoId)
-                if (thumbModel != fallback) thumbModel = fallback
+                if (activeUrl != fallback) activeUrl = fallback
             },
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop
@@ -565,7 +602,7 @@ private fun FeaturedHeroCard(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = song.artists.joinToString(", "),
+                text = artistText,
                 color = Color.White.copy(alpha = 0.8f),
                 fontSize = 13.sp,
                 maxLines = 1,
@@ -581,10 +618,22 @@ private fun SpeedDialTile(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val highResThumb = remember(song.videoId, song.thumbnail) {
-        ThumbnailUtils.toHighRes(song.thumbnail, song.videoId, targetSizePx = 420)
+    val context = LocalContext.current
+    val tilePx = with(LocalDensity.current) { 120.dp.roundToPx() }
+
+    val primaryUrl = remember(song.videoId, song.thumbnail) {
+        ThumbnailUtils.toHighRes(song.thumbnail, song.videoId, targetSizePx = 280)
     }
-    var thumbModel by remember(highResThumb) { mutableStateOf<Any?>(highResThumb) }
+    var activeUrl by remember(primaryUrl) { mutableStateOf(primaryUrl) }
+
+    val imageRequest = remember(activeUrl, tilePx) {
+        ImageRequest.Builder(context)
+            .data(activeUrl)
+            .size(tilePx, tilePx)
+            .crossfade(false)
+            .allowHardware(true)
+            .build()
+    }
 
     Box(
         modifier = modifier
@@ -594,11 +643,11 @@ private fun SpeedDialTile(
             .clickable { onClick() }
     ) {
         AsyncImage(
-            model = thumbModel,
+            model = imageRequest,
             contentDescription = song.title,
             onError = {
                 val fallback = ThumbnailUtils.fallbackUrl(song.videoId)
-                if (thumbModel != fallback) thumbModel = fallback
+                if (activeUrl != fallback) activeUrl = fallback
             },
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop
@@ -756,10 +805,24 @@ private fun DiscoverSongCard(
     song: Song,
     onClick: () -> Unit
 ) {
-    val highResThumb = remember(song.videoId, song.thumbnail) {
-        ThumbnailUtils.toHighRes(song.thumbnail, song.videoId, targetSizePx = 300)
+    val context = LocalContext.current
+    val thumbPx = with(LocalDensity.current) { 50.dp.roundToPx() }
+
+    val primaryUrl = remember(song.videoId, song.thumbnail) {
+        ThumbnailUtils.toHighRes(song.thumbnail, song.videoId, targetSizePx = 240)
     }
-    var thumbModel by remember(highResThumb) { mutableStateOf<Any?>(highResThumb) }
+    var activeUrl by remember(primaryUrl) { mutableStateOf(primaryUrl) }
+
+    val imageRequest = remember(activeUrl, thumbPx) {
+        ImageRequest.Builder(context)
+            .data(activeUrl)
+            .size(thumbPx, thumbPx)
+            .crossfade(false)
+            .allowHardware(true)
+            .build()
+    }
+
+    val artistText = remember(song.artists) { song.artists.joinToString(", ") }
 
     Row(
         modifier = Modifier
@@ -771,11 +834,11 @@ private fun DiscoverSongCard(
         verticalAlignment = Alignment.CenterVertically
     ) {
         AsyncImage(
-            model = thumbModel,
+            model = imageRequest,
             contentDescription = song.title,
             onError = {
                 val fallback = ThumbnailUtils.fallbackUrl(song.videoId)
-                if (thumbModel != fallback) thumbModel = fallback
+                if (activeUrl != fallback) activeUrl = fallback
             },
             modifier = Modifier
                 .size(50.dp)
@@ -798,7 +861,7 @@ private fun DiscoverSongCard(
             Spacer(modifier = Modifier.height(2.dp))
 
             Text(
-                text = song.artists.joinToString(", "),
+                text = artistText,
                 color = Color.White.copy(alpha = 0.65f),
                 fontSize = 12.sp,
                 maxLines = 1,
