@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -78,6 +79,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -86,6 +89,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.media3.common.Player
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.musica.app.data.model.Song
 import com.musica.app.ui.library.LibraryViewModel
 import com.musica.app.ui.theme.DynamicAlbumColors
@@ -102,6 +106,7 @@ fun NowPlayingScreen(
     libraryViewModel: LibraryViewModel,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
     val song by playbackViewModel.currentSong.collectAsState()
     val currentSong = song
     val isPlaying by playbackViewModel.isPlaying.collectAsState()
@@ -115,12 +120,17 @@ fun NowPlayingScreen(
 
     val highResThumb = remember(currentSong?.videoId, currentSong?.thumbnail) {
         currentSong?.let {
-            ThumbnailUtils.toHighRes(it.thumbnail, it.videoId, targetSizePx = 1080)
+            ThumbnailUtils.toHighRes(it.thumbnail, it.videoId, targetSizePx = 720)
         }
     }
 
-    val rawAlbumColors = rememberDynamicAlbumColors(highResThumb ?: currentSong?.thumbnail)
-    val animSpec = tween<Color>(durationMillis = 550)
+    var activeArtUrl by remember(highResThumb) { mutableStateOf(highResThumb) }
+
+    val rawAlbumColors = rememberDynamicAlbumColors(
+        imageUrl = activeArtUrl ?: currentSong?.thumbnail,
+        fallbackUrl = currentSong?.videoId?.let { ThumbnailUtils.fallbackUrl(it) }
+    )
+    val animSpec = tween<Color>(durationMillis = 500)
     val albumTheme = DynamicAlbumColors(
         seed = animateColorAsState(rawAlbumColors.seed, animSpec, label = "np_seed").value,
         gradientTop = animateColorAsState(rawAlbumColors.gradientTop, animSpec, label = "np_top").value,
@@ -132,11 +142,17 @@ fun NowPlayingScreen(
         onAccent = animateColorAsState(rawAlbumColors.onAccent, animSpec, label = "np_onAcc").value
     )
 
-    val backgroundBrush = Brush.verticalGradient(
-        0.0f to albumTheme.gradientTop,
-        0.55f to albumTheme.gradientMid,
-        1.0f to albumTheme.gradientBottom
-    )
+    val backgroundBrush = remember(
+        albumTheme.gradientTop,
+        albumTheme.gradientMid,
+        albumTheme.gradientBottom
+    ) {
+        Brush.verticalGradient(
+            0.0f to albumTheme.gradientTop,
+            0.55f to albumTheme.gradientMid,
+            1.0f to albumTheme.gradientBottom
+        )
+    }
 
     val currentSongId = currentSong?.videoId
     val likedFlow = remember(currentSongId) {
@@ -144,7 +160,6 @@ fun NowPlayingScreen(
     }
     val dbIsLiked = likedFlow?.collectAsState()?.value ?: false
 
-    // Optimistic state prevents Room emission lag from flickering the heart icon
     var optimisticLiked by remember(currentSongId) { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(dbIsLiked) {
         if (optimisticLiked == dbIsLiked) {
@@ -158,13 +173,8 @@ fun NowPlayingScreen(
         label = "np_heart_scale"
     )
 
-    var showQueue by remember {
-        mutableStateOf(false)
-    }
-
-    var showLyrics by remember {
-        mutableStateOf(false)
-    }
+    var showQueue by remember { mutableStateOf(false) }
+    var showLyrics by remember { mutableStateOf(false) }
 
     val queueListState = rememberLazyListState()
     val queueScope = rememberCoroutineScope()
@@ -234,28 +244,6 @@ fun NowPlayingScreen(
         }
     }
 
-    var position by remember {
-        mutableLongStateOf(0L)
-    }
-
-    var duration by remember {
-        mutableLongStateOf(0L)
-    }
-
-    LaunchedEffect(
-        currentSong,
-        isPlaying,
-        isLoading,
-        showLyrics
-    ) {
-        val pollInterval = if (showLyrics && isPlaying) 100L else 500L
-        while (true) {
-            position = playbackViewModel.currentPosition()
-            duration = playbackViewModel.duration()
-            delay(pollInterval)
-        }
-    }
-
     if (currentSong == null) {
         Box(
             modifier = Modifier
@@ -297,17 +285,17 @@ fun NowPlayingScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 22.dp, vertical = 8.dp),
+                .padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Top bar ("Now Playing" + subtitle + Lyrics toggle)
+            // Top bar ("Now Playing" + subtitle + Queue button)
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(
-                    onClick = onBack
-                ) {
+                IconButton(onClick = onBack) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back",
@@ -334,76 +322,72 @@ fun NowPlayingScreen(
                     )
                 }
 
-                IconButton(
-                    onClick = {
-                        showLyrics = !showLyrics
-                    }
-                ) {
+                IconButton(onClick = { showQueue = true }) {
                     Icon(
-                        imageVector = Icons.Default.Lyrics,
-                        contentDescription = "Toggle Lyrics",
-                        tint = if (showLyrics) albumTheme.accent else Color.White
+                        imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                        contentDescription = "Queue",
+                        tint = if (showQueue) albumTheme.accent else Color.White
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Center Stage: Flexible weight so controls below never clip on shorter screens
+            // Center Stage: Full-sized square album artwork
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .heightIn(min = 150.dp, max = 330.dp),
+                    .padding(vertical = 8.dp),
                 contentAlignment = Alignment.Center
             ) {
                 if (showLyrics) {
-                    SyncedLyricsView(
+                    LyricsCenterStage(
                         song = currentSong,
-                        currentPositionMs = position,
-                        durationMs = duration,
-                        albumTheme = albumTheme,
-                        onSeekTo = { targetMs ->
-                            position = targetMs
-                            playbackViewModel.seekTo(targetMs)
-                        },
-                        modifier = Modifier.fillMaxSize()
+                        isPlaying = isPlaying,
+                        playbackViewModel = playbackViewModel,
+                        albumTheme = albumTheme
                     )
                 } else {
-                    var thumbModel by remember(highResThumb) { mutableStateOf<Any?>(highResThumb) }
+                    val artPx = with(LocalDensity.current) { 350.dp.roundToPx() }
+
+                    val artRequest = remember(activeArtUrl, artPx) {
+                        ImageRequest.Builder(context)
+                            .data(activeArtUrl)
+                            .size(artPx, artPx)
+                            .crossfade(false)
+                            .allowHardware(true)
+                            .build()
+                    }
 
                     AsyncImage(
-                        model = thumbModel,
+                        model = artRequest,
                         contentDescription = currentSong.title,
                         onError = {
                             val fallback = ThumbnailUtils.fallbackUrl(currentSong.videoId)
-                            if (thumbModel != fallback) {
-                                thumbModel = fallback
+                            if (activeArtUrl != fallback) {
+                                activeArtUrl = fallback
                             }
                         },
                         modifier = Modifier
-                            .fillMaxSize()
-                            .shadow(20.dp, RoundedCornerShape(18.dp))
-                            .clip(RoundedCornerShape(18.dp)),
+                            .fillMaxWidth(0.95f)
+                            .heightIn(max = 350.dp)
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(20.dp)),
                         contentScale = ContentScale.Crop
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // Bottom Controls Section (always pinned inside viewport)
+            // Bottom Controls Section
             Column(
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 14.dp)
             ) {
-                // Song title, artist & white rounded Like pill
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(
-                        modifier = Modifier.weight(1f)
-                    ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = currentSong.title,
                             color = Color.White,
@@ -470,48 +454,16 @@ fun NowPlayingScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
-                // Progress Slider
-                val safeDuration = duration.coerceAtLeast(1L)
-
-                Slider(
-                    value = position
-                        .toFloat()
-                        .coerceIn(0f, safeDuration.toFloat()),
-                    onValueChange = {
-                        position = it.toLong()
-                    },
-                    onValueChangeFinished = {
-                        playbackViewModel.seekTo(position)
-                    },
-                    valueRange = 0f..safeDuration.toFloat(),
-                    colors = SliderDefaults.colors(
-                        thumbColor = Color.White,
-                        activeTrackColor = Color.White,
-                        inactiveTrackColor = Color.White.copy(alpha = 0.25f)
-                    ),
-                    modifier = Modifier.fillMaxWidth()
+                PlaybackProgressSection(
+                    currentSong = currentSong,
+                    isPlaying = isPlaying,
+                    isLoading = isLoading,
+                    playbackViewModel = playbackViewModel
                 )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = formatTime(position),
-                        color = Color.White.copy(alpha = 0.72f),
-                        fontSize = 12.sp
-                    )
-
-                    Text(
-                        text = formatTime(duration),
-                        color = Color.White.copy(alpha = 0.72f),
-                        fontSize = 12.sp
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
                 // Primary Transport Row
                 Row(
@@ -524,9 +476,7 @@ fun NowPlayingScreen(
                             .size(58.dp)
                             .clip(CircleShape)
                             .background(albumTheme.surfaceElevated)
-                            .clickable {
-                                playbackViewModel.previousSong()
-                            },
+                            .clickable { playbackViewModel.previousSong() },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -540,12 +490,9 @@ fun NowPlayingScreen(
                     Box(
                         modifier = Modifier
                             .size(70.dp)
-                            .shadow(12.dp, RoundedCornerShape(22.dp))
                             .clip(RoundedCornerShape(22.dp))
                             .background(Color.White)
-                            .clickable {
-                                playbackViewModel.togglePlayPause()
-                            },
+                            .clickable { playbackViewModel.togglePlayPause() },
                         contentAlignment = Alignment.Center
                     ) {
                         if (isLoading) {
@@ -572,9 +519,7 @@ fun NowPlayingScreen(
                             .size(58.dp)
                             .clip(CircleShape)
                             .background(albumTheme.surfaceElevated)
-                            .clickable {
-                                playbackViewModel.nextSong()
-                            },
+                            .clickable { playbackViewModel.nextSong() },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -586,7 +531,7 @@ fun NowPlayingScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 // Secondary Action Pills Row (Lyrics, Queue, Shuffle, Repeat, Volume)
                 Row(
@@ -760,20 +705,14 @@ fun NowPlayingScreen(
                         }
                     }
                 }
-
-                Spacer(modifier = Modifier.height(6.dp))
             }
         }
     }
 
     if (showQueue) {
         ModalBottomSheet(
-            onDismissRequest = {
-                showQueue = false
-            },
-            sheetState = rememberModalBottomSheetState(
-                skipPartiallyExpanded = true
-            ),
+            onDismissRequest = { showQueue = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             sheetGesturesEnabled = draggedIndex == null,
             containerColor = albumTheme.gradientMid
         ) {
@@ -788,9 +727,7 @@ fun NowPlayingScreen(
                         .padding(bottom = 18.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(
-                        modifier = Modifier.weight(1f)
-                    ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Queue",
                             color = Color.White,
@@ -932,9 +869,9 @@ fun NowPlayingScreen(
                     ) {
                         itemsIndexed(
                             items = localQueue,
-                            key = { index, songItem -> "${songItem.videoId}_$index" }
+                            key = { index, songItem -> "${songItem.videoId}_$index" },
+                            contentType = { _, _ -> "queue_row" }
                         ) { index, queueSong ->
-
                             val isDragging = draggedIndex == index
 
                             QueueSongRow(
@@ -958,12 +895,97 @@ fun NowPlayingScreen(
                     }
                 }
 
-                Spacer(
-                    modifier = Modifier.height(24.dp)
-                )
+                Spacer(modifier = Modifier.height(24.dp))
             }
         }
     }
+}
+
+@Composable
+private fun PlaybackProgressSection(
+    currentSong: Song,
+    isPlaying: Boolean,
+    isLoading: Boolean,
+    playbackViewModel: PlaybackViewModel
+) {
+    var position by remember(currentSong.videoId) { mutableLongStateOf(0L) }
+    var duration by remember(currentSong.videoId) { mutableLongStateOf(0L) }
+
+    LaunchedEffect(currentSong.videoId, isPlaying, isLoading) {
+        while (true) {
+            position = playbackViewModel.currentPosition()
+            duration = playbackViewModel.duration()
+            delay(500L)
+        }
+    }
+
+    val safeDuration = duration.coerceAtLeast(1L)
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Slider(
+            value = position
+                .toFloat()
+                .coerceIn(0f, safeDuration.toFloat()),
+            onValueChange = { position = it.toLong() },
+            onValueChangeFinished = { playbackViewModel.seekTo(position) },
+            valueRange = 0f..safeDuration.toFloat(),
+            colors = SliderDefaults.colors(
+                thumbColor = Color.White,
+                activeTrackColor = Color.White,
+                inactiveTrackColor = Color.White.copy(alpha = 0.25f)
+            ),
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = formatTime(position),
+                color = Color.White.copy(alpha = 0.72f),
+                fontSize = 12.sp
+            )
+
+            Text(
+                text = formatTime(duration),
+                color = Color.White.copy(alpha = 0.72f),
+                fontSize = 12.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun LyricsCenterStage(
+    song: Song,
+    isPlaying: Boolean,
+    playbackViewModel: PlaybackViewModel,
+    albumTheme: DynamicAlbumColors
+) {
+    var position by remember(song.videoId) { mutableLongStateOf(0L) }
+    var duration by remember(song.videoId) { mutableLongStateOf(0L) }
+
+    LaunchedEffect(song.videoId, isPlaying) {
+        val pollInterval = if (isPlaying) 120L else 500L
+        while (true) {
+            position = playbackViewModel.currentPosition()
+            duration = playbackViewModel.duration()
+            delay(pollInterval)
+        }
+    }
+
+    SyncedLyricsView(
+        song = song,
+        currentPositionMs = position,
+        durationMs = duration,
+        albumTheme = albumTheme,
+        onSeekTo = { targetMs ->
+            position = targetMs
+            playbackViewModel.seekTo(targetMs)
+        },
+        modifier = Modifier.fillMaxSize()
+    )
 }
 
 @Composable
@@ -977,6 +999,20 @@ private fun QueueSongRow(
     onClick: () -> Unit,
     onRemove: () -> Unit
 ) {
+    val context = LocalContext.current
+    val thumbPx = with(LocalDensity.current) { 52.dp.roundToPx() }
+    val thumbUrl = remember(song.videoId, song.thumbnail) {
+        ThumbnailUtils.toHighRes(song.thumbnail, song.videoId, targetSizePx = 240) ?: song.thumbnail
+    }
+    val imageRequest = remember(thumbUrl, thumbPx) {
+        ImageRequest.Builder(context)
+            .data(thumbUrl)
+            .size(thumbPx, thumbPx)
+            .crossfade(false)
+            .allowHardware(true)
+            .build()
+    }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -998,9 +1034,7 @@ private fun QueueSongRow(
                 },
                 shape = RoundedCornerShape(10.dp)
             )
-            .clickable(enabled = !isDragging) {
-                onClick()
-            }
+            .clickable(enabled = !isDragging) { onClick() }
             .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1014,7 +1048,7 @@ private fun QueueSongRow(
         )
 
         AsyncImage(
-            model = ThumbnailUtils.toHighRes(song.thumbnail, song.videoId, targetSizePx = 300) ?: song.thumbnail,
+            model = imageRequest,
             contentDescription = song.title,
             modifier = Modifier
                 .size(52.dp)
@@ -1022,13 +1056,9 @@ private fun QueueSongRow(
             contentScale = ContentScale.Crop
         )
 
-        Spacer(
-            modifier = Modifier.width(12.dp)
-        )
+        Spacer(modifier = Modifier.width(12.dp))
 
-        Column(
-            modifier = Modifier.weight(1f)
-        ) {
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = song.title,
                 color = Color.White,
@@ -1056,9 +1086,7 @@ private fun QueueSongRow(
             }
         }
 
-        IconButton(
-            onClick = onRemove
-        ) {
+        IconButton(onClick = onRemove) {
             Icon(
                 imageVector = Icons.Default.Close,
                 contentDescription = "Remove",
@@ -1068,19 +1096,10 @@ private fun QueueSongRow(
     }
 }
 
-private fun formatTime(
-    milliseconds: Long
-): String {
-    if (milliseconds <= 0L) {
-        return "0:00"
-    }
-
+private fun formatTime(milliseconds: Long): String {
+    if (milliseconds <= 0L) return "0:00"
     val totalSeconds = milliseconds / 1000L
     val minutes = totalSeconds / 60L
     val seconds = totalSeconds % 60L
-
-    return "%d:%02d".format(
-        minutes,
-        seconds
-    )
+    return "%d:%02d".format(minutes, seconds)
 }
