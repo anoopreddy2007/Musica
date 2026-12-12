@@ -14,6 +14,7 @@ import androidx.media3.common.util.BitmapLoader
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import coil.imageLoader
@@ -28,6 +29,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlin.math.min
 
 class MusicService : MediaSessionService() {
 
@@ -83,12 +85,16 @@ class MusicService : MediaSessionService() {
         )
 
         // ==========================================
-        // MEDIA SESSION WITH 404-SAFE COIL BITMAP LOADER
+        // MEDIA SESSION WITH SQUARE-CROPPED ALBUM ART
         // ==========================================
+
+        val squareBitmapLoader = CacheBitmapLoader(
+            CoilNotificationBitmapLoader(applicationContext, serviceScope)
+        )
 
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(sessionActivity)
-            .setBitmapLoader(CoilNotificationBitmapLoader(applicationContext, serviceScope))
+            .setBitmapLoader(squareBitmapLoader)
             .build()
     }
 
@@ -141,7 +147,7 @@ private class CoilNotificationBitmapLoader(
         scope.launch {
             val bitmap = BitmapFactory.decodeByteArray(data, 0, data.size)
             if (bitmap != null) {
-                future.set(bitmap)
+                future.set(toSquareAlbumArt(bitmap, isLegacy4x3 = false))
             } else {
                 future.setException(IllegalArgumentException("Could not decode image data"))
             }
@@ -154,18 +160,24 @@ private class CoilNotificationBitmapLoader(
         scope.launch {
             try {
                 val primaryUrl = uri.toString()
-                val bitmap = fetchViaCoil(primaryUrl) ?: run {
-                    // If maxresdefault.jpg 404s, extract videoId and fall back to hqdefault.jpg
+                var usedFallback = false
+
+                val rawBitmap = fetchViaCoil(primaryUrl) ?: run {
                     val videoId = videoIdRegex.find(primaryUrl)?.groupValues?.getOrNull(1)
                     if (!videoId.isNullOrBlank()) {
+                        usedFallback = true
                         fetchViaCoil(ThumbnailUtils.fallbackUrl(videoId))
                     } else {
                         null
                     }
                 }
 
-                if (bitmap != null) {
-                    future.set(bitmap)
+                if (rawBitmap != null) {
+                    val is4x3 = usedFallback ||
+                        primaryUrl.contains("hqdefault") ||
+                        primaryUrl.contains("sddefault") ||
+                        primaryUrl.contains("/0.jpg")
+                    future.set(toSquareAlbumArt(rawBitmap, isLegacy4x3 = is4x3))
                 } else {
                     future.setException(IllegalStateException("Failed to load notification bitmap: $uri"))
                 }
@@ -184,6 +196,40 @@ private class CoilNotificationBitmapLoader(
         val result = context.imageLoader.execute(request)
         return (result as? SuccessResult)?.drawable?.let { drawable ->
             (drawable as? BitmapDrawable)?.bitmap
+        }
+    }
+
+    /**
+     * Converts widescreen (16:9) or letterboxed 4:3 YouTube thumbnails into a
+     * clean 1:1 square cover (512x512) with zero black bars or stretching.
+     */
+    private fun toSquareAlbumArt(source: Bitmap, isLegacy4x3: Boolean): Bitmap {
+        val w = source.width
+        val h = source.height
+        if (w <= 0 || h <= 0) return source
+
+        // Strip the 12.5% top & bottom black letterbox bars present on 4:3 YouTube thumbnails (480x360)
+        val activeHeight = if (isLegacy4x3 && w * 3 == h * 4) {
+            (h * 0.75f).toInt().coerceAtLeast(1)
+        } else {
+            h
+        }
+
+        val side = min(w, activeHeight)
+        val left = ((w - side) / 2).coerceAtLeast(0)
+        val top = ((h - side) / 2).coerceAtLeast(0)
+
+        val cropped = if (left == 0 && top == 0 && side == w && side == h) {
+            source
+        } else {
+            Bitmap.createBitmap(source, left, top, side, side)
+        }
+
+        val targetSize = 512
+        return if (cropped.width != targetSize || cropped.height != targetSize) {
+            Bitmap.createScaledBitmap(cropped, targetSize, targetSize, true)
+        } else {
+            cropped
         }
     }
 }
