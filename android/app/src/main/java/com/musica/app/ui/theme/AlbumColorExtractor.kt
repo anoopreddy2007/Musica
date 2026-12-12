@@ -18,7 +18,6 @@ import coil.request.ImageRequest
 import coil.request.SuccessResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlin.math.abs
 
 data class DynamicAlbumColors(
     val seed: Color,
@@ -47,30 +46,46 @@ data class DynamicAlbumColors(
             ColorUtils.colorToHSL(seed.toArgb(), hsl)
             val hue = hsl[0]
             val rawSat = hsl[1]
+            val rawLight = hsl[2]
 
-            val isMonochrome = rawSat < 0.11f
-            val baseSat = if (isMonochrome) 0.08f else rawSat.coerceIn(0.45f, 0.80f)
+            val isWhiteOrSilver = rawSat < 0.20f && rawLight >= 0.64f
+            val isMonochrome = rawSat < 0.16f
+
+            if (isWhiteOrSilver) {
+                return DynamicAlbumColors(
+                    seed = seed,
+                    gradientTop = Color(0xFF6B7079),
+                    gradientMid = Color(0xFF2B2E34),
+                    gradientBottom = Color(0xFF101114),
+                    surfaceContainer = Color(0xFF33373E),
+                    surfaceElevated = Color(0xFF454A53),
+                    accent = Color.White,
+                    onAccent = Color.Black
+                )
+            }
+
+            val baseSat = if (isMonochrome) 0.06f else rawSat.coerceIn(0.45f, 0.85f)
 
             val topArgb = ColorUtils.HSLToColor(
-                floatArrayOf(hue, baseSat, if (isMonochrome) 0.24f else 0.28f)
+                floatArrayOf(hue, baseSat, if (isMonochrome) 0.26f else 0.30f)
             )
             val midArgb = ColorUtils.HSLToColor(
-                floatArrayOf(hue, (baseSat * 0.82f), 0.14f)
+                floatArrayOf(hue, (baseSat * 0.84f), 0.15f)
             )
             val bottomArgb = ColorUtils.HSLToColor(
-                floatArrayOf(hue, (baseSat * 0.50f), 0.055f)
+                floatArrayOf(hue, (baseSat * 0.52f), 0.06f)
             )
             val surfaceArgb = ColorUtils.HSLToColor(
-                floatArrayOf(hue, (baseSat * 0.65f), 0.16f)
+                floatArrayOf(hue, (baseSat * 0.66f), 0.17f)
             )
             val elevatedArgb = ColorUtils.HSLToColor(
-                floatArrayOf(hue, (baseSat * 0.72f), 0.24f)
+                floatArrayOf(hue, (baseSat * 0.74f), 0.25f)
             )
             val accentArgb = if (isMonochrome) {
                 Color.White.toArgb()
             } else {
                 ColorUtils.HSLToColor(
-                    floatArrayOf(hue, rawSat.coerceIn(0.55f, 0.88f), 0.72f)
+                    floatArrayOf(hue, rawSat.coerceIn(0.58f, 0.90f), 0.72f)
                 )
             }
 
@@ -99,34 +114,43 @@ object AlbumColorExtractor {
 
     private val cache = LinkedHashMap<String, Color>(64, 0.75f, true)
 
-    suspend fun extractSeedColor(context: Context, imageUrl: String?): Color? {
-        if (imageUrl.isNullOrBlank()) return null
+    suspend fun extractSeedColor(
+        context: Context,
+        imageUrl: String?,
+        fallbackUrl: String? = null
+    ): Color? {
+        val primary = imageUrl?.takeIf { it.isNotBlank() } ?: return null
+        val cacheKey = "${primary}|${fallbackUrl.orEmpty()}"
 
         synchronized(cache) {
-            cache[imageUrl]?.let { return it }
+            cache[cacheKey]?.let { return it }
         }
 
         return withContext(Dispatchers.IO) {
-            try {
-                val loader = context.imageLoader
-                val request = ImageRequest.Builder(context)
-                    .data(imageUrl)
-                    .size(120)
-                    .allowHardware(false)
-                    .build()
+            val bitmap = loadBitmap(context, primary)
+                ?: fallbackUrl?.takeIf { it.isNotBlank() && it != primary }?.let { loadBitmap(context, it) }
+                ?: return@withContext null
 
-                val result = loader.execute(request)
-                val drawable = (result as? SuccessResult)?.drawable ?: return@withContext null
-                val bitmap = (drawable as? BitmapDrawable)?.bitmap ?: return@withContext null
-
-                val dominant = computeDominantColor(bitmap)
-                synchronized(cache) {
-                    cache[imageUrl] = dominant
-                }
-                dominant
-            } catch (_: Exception) {
-                null
+            val dominant = computeDominantColor(bitmap)
+            synchronized(cache) {
+                cache[cacheKey] = dominant
             }
+            dominant
+        }
+    }
+
+    private suspend fun loadBitmap(context: Context, url: String): Bitmap? {
+        return try {
+            val request = ImageRequest.Builder(context)
+                .data(url)
+                .size(160)
+                .allowHardware(false)
+                .build()
+            val result = context.imageLoader.execute(request)
+            val drawable = (result as? SuccessResult)?.drawable ?: return null
+            (drawable as? BitmapDrawable)?.bitmap
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -135,27 +159,38 @@ object AlbumColorExtractor {
         val height = bitmap.height
         if (width <= 0 || height <= 0) return DynamicAlbumColors.Default.seed
 
-        // Crop out top/bottom 16% black letterbox bars common in YouTube hqdefault thumbnails
-        val startY = (height * 0.16f).toInt()
-        val endY = (height * 0.84f).toInt().coerceAtLeast(startY + 1)
-        val startX = (width * 0.08f).toInt()
-        val endX = (width * 0.92f).toInt().coerceAtLeast(startX + 1)
+        // For 16:9 widescreen YouTube thumbnails, crop to the center square cover
+        // so side pillars / watermarks / letterbox bars are excluded.
+        val isWidescreen = width > height * 1.25f
+        val startX = if (isWidescreen) (width * 0.22f).toInt() else (width * 0.08f).toInt()
+        val endX = (if (isWidescreen) (width * 0.78f).toInt() else (width * 0.92f).toInt())
+            .coerceAtLeast(startX + 1)
+        val startY = if (isWidescreen) (height * 0.08f).toInt() else (height * 0.14f).toInt()
+        val endY = (if (isWidescreen) (height * 0.92f).toInt() else (height * 0.86f).toInt())
+            .coerceAtLeast(startY + 1)
 
-        val stepX = ((endX - startX) / 24).coerceAtLeast(1)
-        val stepY = ((endY - startY) / 24).coerceAtLeast(1)
+        val stepX = ((endX - startX) / 32).coerceAtLeast(1)
+        val stepY = ((endY - startY) / 32).coerceAtLeast(1)
 
-        val hueScores = FloatArray(24)
-        val hueRedSum = FloatArray(24)
-        val hueGreenSum = FloatArray(24)
-        val hueBlueSum = FloatArray(24)
-        val hueWeightSum = FloatArray(24)
+        val bucketCount = 36
+        val hueCounts = IntArray(bucketCount)
+        val hueScores = FloatArray(bucketCount)
+        val hueRedSum = FloatArray(bucketCount)
+        val hueGreenSum = FloatArray(bucketCount)
+        val hueBlueSum = FloatArray(bucketCount)
+        val hueWeightSum = FloatArray(bucketCount)
 
-        var monoScore = 0f
-        var monoR = 0f
-        var monoG = 0f
-        var monoB = 0f
-        var monoWeight = 0f
+        var whitePixels = 0
+        var whiteR = 0f
+        var whiteG = 0f
+        var whiteB = 0f
 
+        var darkGrayPixels = 0
+        var darkGrayR = 0f
+        var darkGrayG = 0f
+        var darkGrayB = 0f
+
+        var totalSampled = 0
         val hsl = FloatArray(3)
 
         for (y in startY until endY step stepY) {
@@ -169,23 +204,32 @@ object AlbumColorExtractor {
                 val sat = hsl[1]
                 val light = hsl[2]
 
-                if (light < 0.05f || light > 0.94f) continue
+                if (light < 0.04f) continue
 
+                totalSampled++
                 val r = ((pixel ushr 16) and 0xFF).toFloat()
                 val g = ((pixel ushr 8) and 0xFF).toFloat()
                 val b = (pixel and 0xFF).toFloat()
 
-                if (sat < 0.12f) {
-                    val weight = 0.25f * (1f - abs(light - 0.45f))
-                    monoScore += weight
-                    monoR += r * weight
-                    monoG += g * weight
-                    monoB += b * weight
-                    monoWeight += weight
+                // Bright white / light silver cover pixels
+                if (sat < 0.22f && light >= 0.74f) {
+                    whitePixels++
+                    whiteR += r
+                    whiteG += g
+                    whiteB += b
+                } else if (sat < 0.16f) {
+                    darkGrayPixels++
+                    darkGrayR += r
+                    darkGrayG += g
+                    darkGrayB += b
                 } else {
-                    val bucket = ((hue / 15f).toInt()).coerceIn(0, 23)
-                    val midLightBonus = 1f - abs(light - 0.48f)
-                    val weight = (sat * sat * 3.4f + 0.45f) * (0.45f + midLightBonus)
+                    val bucket = ((hue / 10f).toInt()).coerceIn(0, bucketCount - 1)
+                    // Area-first weighting: 1.0 base + mild saturation factor so large
+                    // purple/blue backgrounds beat tiny high-saturation yellow/red text.
+                    val coolBoost = if (hue in 215f..330f) 1.20f else 1.0f
+                    val weight = (1.0f + sat * 0.55f) * coolBoost
+
+                    hueCounts[bucket]++
                     hueScores[bucket] += weight
                     hueRedSum[bucket] += r * weight
                     hueGreenSum[bucket] += g * weight
@@ -195,44 +239,81 @@ object AlbumColorExtractor {
             }
         }
 
+        if (totalSampled == 0) return DynamicAlbumColors.Default.seed
+
+        // White / light cover check (e.g., Panchadara Bomma)
+        if (whitePixels.toFloat() / totalSampled >= 0.32f && whitePixels > 0) {
+            return Color(
+                red = (whiteR / whitePixels / 255f).coerceIn(0f, 1f),
+                green = (whiteG / whitePixels / 255f).coerceIn(0f, 1f),
+                blue = (whiteB / whitePixels / 255f).coerceIn(0f, 1f)
+            )
+        }
+
+        // Smooth neighboring hue buckets (prevents purple/violet gradients from splitting)
         var bestBucket = -1
-        var bestScore = 0f
-        for (i in 0 until 24) {
-            if (hueScores[i] > bestScore) {
-                bestScore = hueScores[i]
+        var bestSmoothedScore = 0f
+        for (i in 0 until bucketCount) {
+            val prev = (i - 1 + bucketCount) % bucketCount
+            val next = (i + 1) % bucketCount
+            val smoothed = hueScores[i] + 0.45f * (hueScores[prev] + hueScores[next])
+            if (smoothed > bestSmoothedScore && hueWeightSum[i] > 0f) {
+                bestSmoothedScore = smoothed
                 bestBucket = i
             }
         }
 
-        return if (bestBucket >= 0 && bestScore > monoScore * 0.28f && hueWeightSum[bestBucket] > 0f) {
-            val w = hueWeightSum[bestBucket]
-            Color(
-                red = (hueRedSum[bestBucket] / w / 255f).coerceIn(0f, 1f),
-                green = (hueGreenSum[bestBucket] / w / 255f).coerceIn(0f, 1f),
-                blue = (hueBlueSum[bestBucket] / w / 255f).coerceIn(0f, 1f)
-            )
-        } else if (monoWeight > 0f) {
-            Color(
-                red = (monoR / monoWeight / 255f).coerceIn(0f, 1f),
-                green = (monoG / monoWeight / 255f).coerceIn(0f, 1f),
-                blue = (monoB / monoWeight / 255f).coerceIn(0f, 1f)
-            )
-        } else {
-            DynamicAlbumColors.Default.seed
+        if (bestBucket >= 0 && hueWeightSum[bestBucket] > 0f) {
+            val prev = (bestBucket - 1 + bucketCount) % bucketCount
+            val next = (bestBucket + 1) % bucketCount
+            val clusterPixels = hueCounts[bestBucket] + hueCounts[prev] + hueCounts[next]
+
+            // Ensure the winning color actually covers meaningful area (>= 10% of image)
+            if (clusterPixels.toFloat() / totalSampled >= 0.10f ||
+                (whitePixels + darkGrayPixels).toFloat() / totalSampled < 0.70f
+            ) {
+                val w = hueWeightSum[bestBucket]
+                return Color(
+                    red = (hueRedSum[bestBucket] / w / 255f).coerceIn(0f, 1f),
+                    green = (hueGreenSum[bestBucket] / w / 255f).coerceIn(0f, 1f),
+                    blue = (hueBlueSum[bestBucket] / w / 255f).coerceIn(0f, 1f)
+                )
+            }
         }
+
+        if (whitePixels >= darkGrayPixels && whitePixels > 0) {
+            return Color(
+                red = (whiteR / whitePixels / 255f).coerceIn(0f, 1f),
+                green = (whiteG / whitePixels / 255f).coerceIn(0f, 1f),
+                blue = (whiteB / whitePixels / 255f).coerceIn(0f, 1f)
+            )
+        }
+
+        if (darkGrayPixels > 0) {
+            return Color(
+                red = (darkGrayR / darkGrayPixels / 255f).coerceIn(0f, 1f),
+                green = (darkGrayG / darkGrayPixels / 255f).coerceIn(0f, 1f),
+                blue = (darkGrayB / darkGrayPixels / 255f).coerceIn(0f, 1f)
+            )
+        }
+
+        return DynamicAlbumColors.Default.seed
     }
 }
 
 @Composable
-fun rememberDynamicAlbumColors(imageUrl: String?): DynamicAlbumColors {
+fun rememberDynamicAlbumColors(
+    imageUrl: String?,
+    fallbackUrl: String? = null
+): DynamicAlbumColors {
     val context = LocalContext.current
     var targetPalette by remember { mutableStateOf(DynamicAlbumColors.Default) }
 
-    LaunchedEffect(imageUrl) {
-        if (imageUrl.isNullOrBlank()) {
+    LaunchedEffect(imageUrl, fallbackUrl) {
+        if (imageUrl.isNullOrBlank() && fallbackUrl.isNullOrBlank()) {
             targetPalette = DynamicAlbumColors.Default
         } else {
-            val extracted = AlbumColorExtractor.extractSeedColor(context, imageUrl)
+            val extracted = AlbumColorExtractor.extractSeedColor(context, imageUrl, fallbackUrl)
             targetPalette = if (extracted != null) {
                 DynamicAlbumColors.fromSeed(extracted)
             } else {
