@@ -39,6 +39,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -176,23 +177,62 @@ fun SearchScreen(
             }
 
             if (query.isBlank()) {
-                item {
-                    Text(
-                        text = "Recent searches",
-                        color = Color.White,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                if (recentSearches.isNotEmpty()) {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Recent searches",
+                                color = Color.White,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold
+                            )
 
-                items(recentSearches) { text ->
-                    RecentSearch(
-                        text = text,
-                        onClick = {
-                            focusManager.clearFocus()
-                            searchViewModel.selectRecentSearch(text)
+                            TextButton(
+                                onClick = { searchViewModel.clearRecentSearches() }
+                            ) {
+                                Text(
+                                    text = "Clear all",
+                                    color = Color.White.copy(alpha = 0.65f),
+                                    fontSize = 13.sp
+                                )
+                            }
                         }
-                    )
+                    }
+
+                    items(
+                        items = recentSearches,
+                        key = { "recent_$it" }
+                    ) { text ->
+                        RecentSearch(
+                            text = text,
+                            onClick = {
+                                focusManager.clearFocus()
+                                searchViewModel.selectRecentSearch(text)
+                            },
+                            onRemove = {
+                                searchViewModel.removeRecentSearch(text)
+                            }
+                        )
+                    }
+                } else {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 36.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "No recent searches",
+                                color = Color.White.copy(alpha = 0.55f),
+                                fontSize = 14.sp
+                            )
+                        }
+                    }
                 }
             } else {
                 if (isLoading && songs.isEmpty() && artists.isEmpty() && albums.isEmpty()) {
@@ -648,14 +688,15 @@ private fun SearchBar(
 @Composable
 private fun RecentSearch(
     text: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onRemove: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .clickable { onClick() }
-            .padding(vertical = 8.dp),
+            .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -678,7 +719,19 @@ private fun RecentSearch(
         Text(
             text = text,
             color = Color.White,
-            fontSize = 15.sp
+            fontSize = 15.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
         )
+
+        IconButton(onClick = onRemove) {
+            Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = "Remove \"$text\" from search history",
+                tint = Color.White.copy(alpha = 0.55f),
+                modifier = Modifier.size(18.dp)
+            )
+        }
     }
 }
