@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -76,8 +77,6 @@ private val moodsAndMoments = listOf(
     "Sad"
 )
 
-private val exploreTopTabs = listOf("Explore", "Suggestions", "Album")
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExploreScreen(
@@ -108,7 +107,6 @@ fun ExploreScreen(
     val isPlaying by playbackViewModel.isPlaying.collectAsState()
     val isPlaybackLoading by playbackViewModel.isLoading.collectAsState()
 
-    var selectedTabIndex by remember { mutableIntStateOf(0) }
     var selectedMoodLabel by remember { mutableStateOf<String?>(null) }
     var moodSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
     var isMoodLoading by remember { mutableStateOf(false) }
@@ -122,7 +120,12 @@ fun ExploreScreen(
     val activeError = if (selectedMoodLabel != null) moodError else categoryError
     val activeTitle = selectedMoodLabel ?: selectedCategory.label
 
-    // Fetch songs directly whenever a Moods & Moments tile (e.g., Gaming) is selected
+    val categoryPairs = remember(exploreViewModel.categories) {
+        exploreViewModel.categories.chunked(2)
+    }
+    val moodPairs = remember { moodsAndMoments.chunked(2) }
+
+    // Fetch songs directly whenever a Moods & Moments tile is selected
     LaunchedEffect(selectedMoodLabel, moodFetchTrigger) {
         val mood = selectedMoodLabel ?: return@LaunchedEffect
         isMoodLoading = true
@@ -151,14 +154,52 @@ fun ExploreScreen(
         }
     }
 
-    // Index of the results header item in LazyColumn:
-    // 0 = SearchBar, 1 = TopTabs, 2 = ForYou, 3 = MoodsAndMoments, 4 = ResultsHeader / Loader
-    val resultsSectionIndex = 4
+    // Exact index of "results_header":
+    // 0 = SearchBar, 1 = ForYouHeader, categoryPairs, MoodsHeader, moodPairs
+    val resultsSectionIndex = 1 + (1 + categoryPairs.size) + (1 + moodPairs.size)
 
     fun scrollToResults() {
         scope.launch {
             listState.animateScrollToItem(index = resultsSectionIndex)
         }
+    }
+
+    // Consume genre/mood passed from HomeScreen chips
+    val incomingGenre = navController.previousBackStackEntry
+        ?.savedStateHandle
+        ?.get<String>("initial_genre")
+
+    LaunchedEffect(incomingGenre) {
+        val raw = incomingGenre?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        navController.previousBackStackEntry
+            ?.savedStateHandle
+            ?.remove<String>("initial_genre")
+
+        val normalized = when (raw.trim().lowercase()) {
+            "work out", "workout" -> "Workout"
+            "energise", "energize" -> "Energize"
+            "relax" -> "Chill"
+            else -> raw.trim()
+        }
+
+        val matchedCategory = exploreViewModel.categories.firstOrNull {
+            it.label.equals(normalized, ignoreCase = true)
+        }
+        if (matchedCategory != null) {
+            selectedMoodLabel = null
+            exploreViewModel.selectCategory(matchedCategory)
+        } else {
+            val matchedMood = moodsAndMoments.firstOrNull {
+                it.equals(normalized, ignoreCase = true)
+            } ?: normalized
+            if (selectedMoodLabel == matchedMood) {
+                moodFetchTrigger++
+            } else {
+                moodSongs = emptyList()
+                selectedMoodLabel = matchedMood
+            }
+        }
+        scrollToResults()
     }
 
     PullToRefreshBox(
@@ -184,10 +225,10 @@ fun ExploreScreen(
                 top = 12.dp,
                 bottom = 165.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Item 0: PILL SEARCH BAR ("Search YouTube Music...")
-            item {
+            // Item 0: PILL SEARCH BAR
+            item(key = "explore_search_bar", contentType = "search_bar") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -229,149 +270,103 @@ fun ExploreScreen(
                 }
             }
 
-            // Item 1: TOP UNDERLINE TABS (Explore / Suggestions / Album)
-            item {
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceAround
-                    ) {
-                        exploreTopTabs.forEachIndexed { index, tab ->
-                            val isSelected = selectedTabIndex == index
-                            Column(
-                                modifier = Modifier
-                                    .clickable {
-                                        selectedTabIndex = index
-                                        if (index == 2) {
-                                            navController.navigate(Screen.Search.route)
-                                        }
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(
-                                    text = tab,
-                                    color = if (isSelected) Color.White else Color.White.copy(alpha = 0.62f),
-                                    fontSize = 14.sp,
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .width(34.dp)
-                                        .height(3.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (isSelected) Color.White else Color.Transparent
-                                        )
-                                )
-                            }
-                        }
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(1.dp)
-                            .background(Color.White.copy(alpha = 0.10f))
-                    )
-                }
-            }
-
-            // Item 2: "FOR YOU" 2-COLUMN TILE GRID
-            item {
+            // "FOR YOU" HEADER + ROWS
+            item(key = "for_you_header", contentType = "section_header") {
                 Text(
                     text = "For you",
                     color = Color.White,
                     fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 6.dp)
                 )
+            }
 
-                Spacer(modifier = Modifier.height(12.dp))
-
-                val categoryPairs = exploreViewModel.categories.chunked(2)
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    categoryPairs.forEach { pair ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            pair.forEach { category ->
-                                val isSelected =
-                                    selectedMoodLabel == null && category.id == selectedCategory.id
-                                ExploreGridTile(
-                                    label = category.label,
-                                    selected = isSelected,
-                                    modifier = Modifier.weight(1f),
-                                    onClick = {
-                                        selectedMoodLabel = null
-                                        exploreViewModel.selectCategory(category)
-                                        scrollToResults()
-                                    }
-                                )
+            itemsIndexed(
+                items = categoryPairs,
+                key = { idx, pair -> "cat_row_${idx}_${pair.first().id}" },
+                contentType = { _, _ -> "tile_row" }
+            ) { _, pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    pair.forEach { category ->
+                        val isSelected =
+                            selectedMoodLabel == null && category.id == selectedCategory.id
+                        ExploreGridTile(
+                            label = category.label,
+                            selected = isSelected,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                selectedMoodLabel = null
+                                exploreViewModel.selectCategory(category)
+                                scrollToResults()
                             }
-                            if (pair.size == 1) {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
-                        }
+                        )
+                    }
+                    if (pair.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }
 
-            // Item 3: "MOODS AND MOMENTS" 2-COLUMN TILE GRID
-            item {
+            // "MOODS AND MOMENTS" HEADER + ROWS
+            item(key = "moods_header", contentType = "section_header") {
                 Text(
                     text = "Moods and moments",
                     color = Color.White,
                     fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 6.dp)
                 )
+            }
 
-                Spacer(modifier = Modifier.height(12.dp))
-
-                val moodPairs = moodsAndMoments.chunked(2)
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    moodPairs.forEach { pair ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            pair.forEach { mood ->
-                                val isSelected = selectedMoodLabel == mood
-                                ExploreGridTile(
-                                    label = mood,
-                                    selected = isSelected,
-                                    modifier = Modifier.weight(1f),
-                                    onClick = {
-                                        val matched = exploreViewModel.categories.firstOrNull {
-                                            it.label.equals(mood, ignoreCase = true)
-                                        }
-                                        if (matched != null) {
-                                            selectedMoodLabel = null
-                                            exploreViewModel.selectCategory(matched)
-                                        } else {
-                                            if (selectedMoodLabel == mood) {
-                                                moodFetchTrigger++
-                                            } else {
-                                                moodSongs = emptyList()
-                                                selectedMoodLabel = mood
-                                            }
-                                        }
-                                        scrollToResults()
+            itemsIndexed(
+                items = moodPairs,
+                key = { idx, pair -> "mood_row_${idx}_${pair.first()}" },
+                contentType = { _, _ -> "tile_row" }
+            ) { _, pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    pair.forEach { mood ->
+                        val isSelected = selectedMoodLabel == mood
+                        ExploreGridTile(
+                            label = mood,
+                            selected = isSelected,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                val matched = exploreViewModel.categories.firstOrNull {
+                                    it.label.equals(mood, ignoreCase = true)
+                                }
+                                if (matched != null) {
+                                    selectedMoodLabel = null
+                                    exploreViewModel.selectCategory(matched)
+                                } else {
+                                    if (selectedMoodLabel == mood) {
+                                        moodFetchTrigger++
+                                    } else {
+                                        moodSongs = emptyList()
+                                        selectedMoodLabel = mood
                                     }
-                                )
+                                }
+                                scrollToResults()
                             }
-                            if (pair.size == 1) {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
-                        }
+                        )
+                    }
+                    if (pair.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }
 
-            // Item 4+: RESULTS HEADER & TRACKS
-            item(key = "results_header") {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // RESULTS HEADER & TRACKS
+            item(key = "results_header", contentType = "results_header") {
+                Column(
+                    modifier = Modifier.padding(top = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                     if (selectedMoodLabel == null && isOfflineCache) {
                         Row(
                             modifier = Modifier
@@ -471,7 +466,7 @@ fun ExploreScreen(
             }
 
             if (activeLoading && activeSongs.isEmpty()) {
-                item(key = "results_loading") {
+                item(key = "results_loading", contentType = "loading") {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -482,7 +477,7 @@ fun ExploreScreen(
                     }
                 }
             } else if (!activeError.isNullOrBlank() && activeSongs.isEmpty()) {
-                item(key = "results_error") {
+                item(key = "results_error", contentType = "error") {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -513,7 +508,8 @@ fun ExploreScreen(
             } else {
                 items(
                     items = activeSongs,
-                    key = { "${activeTitle}_${it.videoId}" }
+                    key = { "${activeTitle}_${it.videoId}" },
+                    contentType = { "song_row" }
                 ) { song ->
                     SongRowItem(
                         song = song,
