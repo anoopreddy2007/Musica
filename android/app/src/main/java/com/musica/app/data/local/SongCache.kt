@@ -50,14 +50,44 @@ class SongCache(context: Context) {
         current.removeAll { it.equals(trimmed, ignoreCase = true) }
         current.add(0, trimmed)
         val bounded = current.take(10)
-        prefs.edit().putString("recent_searches", gson.toJson(bounded)).apply()
+        prefs.edit()
+            .putBoolean("recent_searches_initialized", true)
+            .putString("recent_searches", gson.toJson(bounded))
+            .apply()
     }
 
     fun getRecentSearches(): List<String> {
+        if (!prefs.getBoolean("recent_searches_initialized", false)) {
+            val defaults = listOf("Arijit Singh", "English hits", "Workout songs")
+            prefs.edit()
+                .putBoolean("recent_searches_initialized", true)
+                .putString("recent_searches", gson.toJson(defaults))
+                .apply()
+            return defaults
+        }
         val json = prefs.getString("recent_searches", null) ?: return emptyList()
         return runCatching {
             gson.fromJson<List<String>>(json, stringListType)
         }.getOrNull() ?: emptyList()
+    }
+
+    fun removeRecentSearch(query: String) {
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) return
+        val current = getRecentSearches().toMutableList()
+        current.removeAll { it.equals(trimmed, ignoreCase = true) }
+        prefs.edit()
+            .putBoolean("recent_searches_initialized", true)
+            .putString("recent_searches", gson.toJson(current))
+            .remove("search_${trimmed.lowercase()}")
+            .apply()
+    }
+
+    fun clearRecentSearches() {
+        prefs.edit()
+            .putBoolean("recent_searches_initialized", true)
+            .putString("recent_searches", gson.toJson(emptyList<String>()))
+            .apply()
     }
 
     fun clearAll() {
