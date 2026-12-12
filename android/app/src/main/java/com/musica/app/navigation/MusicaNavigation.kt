@@ -21,7 +21,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LibraryMusic
-import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Home
@@ -37,7 +36,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -89,10 +87,6 @@ fun MusicaNavigation(
         appSettings ?: AppSettings(context)
     }
 
-    // ==========================================
-    // DATABASE & REPOSITORIES
-    // ==========================================
-
     val database = remember {
         DatabaseProvider.getDatabase(context)
     }
@@ -122,10 +116,6 @@ fun MusicaNavigation(
         factory = StatsViewModelFactory(statsRepository)
     )
 
-    // ==========================================
-    // PLAYBACK VIEWMODEL & DYNAMIC SONG THEME
-    // ==========================================
-
     val playbackViewModel: PlaybackViewModel = viewModel()
 
     val currentSong by playbackViewModel.currentSong.collectAsState()
@@ -134,10 +124,13 @@ fun MusicaNavigation(
 
     val highResThumb = remember(currentSong?.videoId, currentSong?.thumbnail) {
         currentSong?.let {
-            ThumbnailUtils.toHighRes(it.thumbnail, it.videoId, targetSizePx = 720)
+            ThumbnailUtils.toHighRes(it.thumbnail, it.videoId, targetSizePx = 540)
         }
     }
-    val rawAlbumColors = rememberDynamicAlbumColors(highResThumb ?: currentSong?.thumbnail)
+    val rawAlbumColors = rememberDynamicAlbumColors(
+        imageUrl = highResThumb ?: currentSong?.thumbnail,
+        fallbackUrl = currentSong?.videoId?.let { ThumbnailUtils.fallbackUrl(it) }
+    )
     val animSpec = tween<Color>(durationMillis = 550)
     val albumTheme = DynamicAlbumColors(
         seed = animateColorAsState(rawAlbumColors.seed, animSpec, label = "nav_seed").value,
@@ -158,10 +151,6 @@ fun MusicaNavigation(
         }
     }
 
-    // ==========================================
-    // FLOATING BOTTOM NAVIGATION ITEMS
-    // ==========================================
-
     val bottomScreens = listOf(
         Screen.Home,
         Screen.Search,
@@ -173,10 +162,6 @@ fun MusicaNavigation(
     val currentDestination = navBackStackEntry?.destination
     val isNowPlaying = currentDestination?.route == Screen.NowPlaying.route
 
-    // ==========================================
-    // SCAFFOLD WITH FLOATING CAPSULE DOCK
-    // ==========================================
-
     Scaffold(
         containerColor = Color.Transparent,
         bottomBar = {
@@ -187,7 +172,7 @@ fun MusicaNavigation(
                         .background(
                             Brush.verticalGradient(
                                 0.0f to Color.Transparent,
-                                0.35f to albumTheme.gradientBottom.copy(alpha = 0.85f),
+                                0.35f to albumTheme.gradientBottom.copy(alpha = 0.88f),
                                 1.0f to albumTheme.gradientBottom
                             )
                         )
@@ -206,20 +191,17 @@ fun MusicaNavigation(
                         onOpenPlayer = { navController.navigate(Screen.NowPlaying.route) }
                     )
 
-                    Row(
+                    Box(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.CenterVertically
+                        contentAlignment = Alignment.Center
                     ) {
-                        // Left Floating Pill Dock (Home, Search, Explore, Library)
                         Row(
                             modifier = Modifier
                                 .height(58.dp)
-                                .shadow(16.dp, CircleShape)
                                 .clip(CircleShape)
-                                .background(albumTheme.surfaceContainer.copy(alpha = 0.94f))
+                                .background(albumTheme.surfaceContainer.copy(alpha = 0.96f))
                                 .border(
-                                    BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                                    BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
                                     CircleShape
                                 )
                                 .padding(horizontal = 8.dp),
@@ -253,7 +235,6 @@ fun MusicaNavigation(
                                         .clickable {
                                             val startDestId = navController.graph.findStartDestination().id
                                             if (screen == Screen.Home) {
-                                                // Always clear sub-screens (Stats, Settings, Playlist, Artist, Album) back to Home
                                                 val popped = navController.popBackStack(
                                                     route = Screen.Home.route,
                                                     inclusive = false
@@ -288,34 +269,6 @@ fun MusicaNavigation(
                                     )
                                 }
                             }
-                        }
-
-                        // Detached Right Circular Action Button ("..." -> Opens Now Playing / Settings)
-                        Box(
-                            modifier = Modifier
-                                .size(56.dp)
-                                .shadow(16.dp, CircleShape)
-                                .clip(CircleShape)
-                                .background(albumTheme.accent.copy(alpha = 0.85f))
-                                .border(
-                                    BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
-                                    CircleShape
-                                )
-                                .clickable {
-                                    if (currentSong != null) {
-                                        navController.navigate(Screen.NowPlaying.route)
-                                    } else {
-                                        navController.navigate(Screen.Settings.route)
-                                    }
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.MoreHoriz,
-                                contentDescription = "More",
-                                tint = albumTheme.onAccent,
-                                modifier = Modifier.size(26.dp)
-                            )
                         }
                     }
                 }
