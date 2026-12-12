@@ -28,7 +28,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.History
@@ -76,6 +78,11 @@ import com.musica.app.navigation.Screen
 import com.musica.app.ui.components.PlaylistCoverImage
 import kotlinx.coroutines.launch
 
+private enum class PlaylistSortBy(val label: String) {
+    DATE_ADDED("Date added"),
+    NAME("Name")
+}
+
 @Composable
 fun LibraryScreen(
     navController: NavController,
@@ -85,7 +92,10 @@ fun LibraryScreen(
     val scope = rememberCoroutineScope()
     val playlists by libraryViewModel.playlists.collectAsStateWithLifecycle()
 
+    var sortBy by remember { mutableStateOf(PlaylistSortBy.DATE_ADDED) }
     var sortAscending by remember { mutableStateOf(false) }
+    var showSortMenu by remember { mutableStateOf(false) }
+
     var showCreateDialog by remember { mutableStateOf(false) }
     var createName by remember { mutableStateOf("") }
 
@@ -98,7 +108,6 @@ fun LibraryScreen(
     var importPlaylistName by remember { mutableStateOf("") }
     var importSummary by remember { mutableStateOf<CsvImportSummary?>(null) }
 
-    // URL Playlist Import state (YouTube & Spotify)
     var showUrlImportDialog by remember { mutableStateOf(false) }
     var playlistUrlInput by remember { mutableStateOf("") }
     var urlCustomNameInput by remember { mutableStateOf("") }
@@ -106,9 +115,21 @@ fun LibraryScreen(
     var urlImportProgress by remember { mutableStateOf("") }
     var urlImportSummary by remember { mutableStateOf<UrlPlaylistImportSummary?>(null) }
 
-    val sortedPlaylists = remember(playlists, sortAscending) {
-        if (sortAscending) playlists.sortedBy { it.createdAt }
-        else playlists.sortedByDescending { it.createdAt }
+    val sortedPlaylists = remember(playlists, sortBy, sortAscending) {
+        when (sortBy) {
+            PlaylistSortBy.DATE_ADDED -> {
+                if (sortAscending) playlists.sortedBy { it.createdAt }
+                else playlists.sortedByDescending { it.createdAt }
+            }
+            PlaylistSortBy.NAME -> {
+                if (sortAscending) playlists.sortedBy { it.name.lowercase() }
+                else playlists.sortedByDescending { it.name.lowercase() }
+            }
+        }
+    }
+
+    val playlistPairs = remember(sortedPlaylists) {
+        sortedPlaylists.chunked(2)
     }
 
     val csvImportLauncher = rememberLauncherForActivityResult(
@@ -144,10 +165,7 @@ fun LibraryScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            // ==========================================
-            // HEADER
-            // ==========================================
-            item {
+            item(key = "library_header", contentType = "header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -217,31 +235,66 @@ fun LibraryScreen(
                 }
             }
 
-            // ==========================================
-            // SORT ROW ("Date added" + Direction Circle)
-            // ==========================================
-            item {
+            item(key = "library_sort_row", contentType = "sort_row") {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .border(
-                                BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
-                                RoundedCornerShape(10.dp)
+                    Box {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.White.copy(alpha = 0.08f))
+                                .border(
+                                    BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
+                                    RoundedCornerShape(10.dp)
+                                )
+                                .clickable { showSortMenu = true }
+                                .padding(start = 14.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = sortBy.label,
+                                color = Color.White.copy(alpha = 0.85f),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
                             )
-                            .clickable { sortAscending = !sortAscending }
-                            .padding(horizontal = 14.dp, vertical = 9.dp)
-                    ) {
-                        Text(
-                            text = "Date added",
-                            color = Color.White.copy(alpha = 0.85f),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium
-                        )
+                            Icon(
+                                imageVector = Icons.Default.ArrowDropDown,
+                                contentDescription = "Choose sort option",
+                                tint = Color.White.copy(alpha = 0.75f),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        DropdownMenu(
+                            expanded = showSortMenu,
+                            onDismissRequest = { showSortMenu = false }
+                        ) {
+                            PlaylistSortBy.entries.forEach { option ->
+                                val isSelected = sortBy == option
+                                DropdownMenuItem(
+                                    text = { Text(option.label) },
+                                    trailingIcon = if (isSelected) {
+                                        {
+                                            Icon(
+                                                imageVector = Icons.Default.Check,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    } else null,
+                                    onClick = {
+                                        if (sortBy != option) {
+                                            sortBy = option
+                                            sortAscending = (option == PlaylistSortBy.NAME)
+                                        }
+                                        showSortMenu = false
+                                    }
+                                )
+                            }
+                        }
                     }
 
                     Box(
@@ -262,60 +315,54 @@ fun LibraryScreen(
                 }
             }
 
-            // ==========================================
-            // 2-COLUMN QUICK ACTION TILES
-            // ==========================================
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        LibraryQuickTile(
-                            title = "Liked",
-                            icon = Icons.Default.Favorite,
-                            iconTint = Color(0xFFFF6B81),
-                            modifier = Modifier.weight(1f),
-                            onClick = { navController.navigate(Screen.LikedSongs.route) }
-                        )
-                        LibraryQuickTile(
-                            title = "History",
-                            icon = Icons.Default.History,
-                            iconTint = Color.White,
-                            modifier = Modifier.weight(1f),
-                            onClick = { navController.navigate(Screen.History.route) }
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        LibraryQuickTile(
-                            title = "My top 50",
-                            icon = Icons.Default.QueryStats,
-                            iconTint = Color.White,
-                            modifier = Modifier.weight(1f),
-                            onClick = { navController.navigate(Screen.Stats.route) }
-                        )
-                        LibraryQuickTile(
-                            title = "New playlist",
-                            icon = Icons.Default.Add,
-                            iconTint = Color.White,
-                            modifier = Modifier.weight(1f),
-                            onClick = {
-                                createName = ""
-                                showCreateDialog = true
-                            }
-                        )
-                    }
+            item(key = "library_quick_tiles_1", contentType = "quick_tiles") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    LibraryQuickTile(
+                        title = "Liked",
+                        icon = Icons.Default.Favorite,
+                        iconTint = Color(0xFFFF6B81),
+                        modifier = Modifier.weight(1f),
+                        onClick = { navController.navigate(Screen.LikedSongs.route) }
+                    )
+                    LibraryQuickTile(
+                        title = "History",
+                        icon = Icons.Default.History,
+                        iconTint = Color.White,
+                        modifier = Modifier.weight(1f),
+                        onClick = { navController.navigate(Screen.History.route) }
+                    )
                 }
             }
 
-            // ==========================================
-            // PLAYLISTS HEADER
-            // ==========================================
-            item {
+            item(key = "library_quick_tiles_2", contentType = "quick_tiles") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    LibraryQuickTile(
+                        title = "My top 50",
+                        icon = Icons.Default.QueryStats,
+                        iconTint = Color.White,
+                        modifier = Modifier.weight(1f),
+                        onClick = { navController.navigate(Screen.Stats.route) }
+                    )
+                    LibraryQuickTile(
+                        title = "New playlist",
+                        icon = Icons.Default.Add,
+                        iconTint = Color.White,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            createName = ""
+                            showCreateDialog = true
+                        }
+                    )
+                }
+            }
+
+            item(key = "playlists_header", contentType = "section_header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -343,11 +390,8 @@ fun LibraryScreen(
                 }
             }
 
-            // ==========================================
-            // 2-COLUMN CIRCULAR PLAYLIST GRID
-            // ==========================================
-            if (sortedPlaylists.isEmpty()) {
-                item {
+            if (playlistPairs.isEmpty()) {
+                item(key = "playlists_empty", contentType = "empty") {
                     EmptyPlaylistCard(
                         onClick = {
                             createName = ""
@@ -356,10 +400,10 @@ fun LibraryScreen(
                     )
                 }
             } else {
-                val playlistPairs = sortedPlaylists.chunked(2)
                 items(
                     items = playlistPairs,
-                    key = { pair -> pair.joinToString("_") { it.id.toString() } }
+                    key = { pair -> pair.joinToString("_") { it.id.toString() } },
+                    contentType = { "playlist_row" }
                 ) { pair ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -753,24 +797,26 @@ private fun CircularPlaylistItem(
                     )
                 }
 
-                DropdownMenu(
-                    expanded = showMenu,
-                    onDismissRequest = { showMenu = false }
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("Rename") },
-                        onClick = {
-                            showMenu = false
-                            onRename()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Delete", color = Color(0xFFFF6B6B)) },
-                        onClick = {
-                            showMenu = false
-                            onDelete()
-                        }
-                    )
+                if (showMenu) {
+                    DropdownMenu(
+                        expanded = showMenu,
+                        onDismissRequest = { showMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Rename") },
+                            onClick = {
+                                showMenu = false
+                                onRename()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Delete", color = Color(0xFFFF6B6B)) },
+                            onClick = {
+                                showMenu = false
+                                onDelete()
+                            }
+                        )
+                    }
                 }
             }
         }
