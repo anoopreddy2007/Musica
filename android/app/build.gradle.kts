@@ -23,9 +23,13 @@ android {
 
     buildTypes {
         release {
-            optimization {
-                enable = false
-            }
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 
@@ -63,26 +67,22 @@ dependencies {
     // ==============================
     // Android Core
     // ==============================
-
     implementation(libs.androidx.core.ktx)
 
     // ==============================
     // Lifecycle / ViewModel
     // ==============================
-
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
 
     // ==============================
     // Navigation
     // ==============================
-
     implementation(libs.androidx.navigation.compose)
 
     // ==============================
     // Room Database
     // ==============================
-
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
@@ -90,7 +90,6 @@ dependencies {
     // ==============================
     // Media3 / ExoPlayer
     // ==============================
-
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.session)
     implementation(libs.androidx.media3.ui)
@@ -98,19 +97,16 @@ dependencies {
     // ==============================
     // Image Loading
     // ==============================
-
     implementation(libs.coil.compose)
 
     // ==============================
     // Unit Tests
     // ==============================
-
     testImplementation(libs.junit)
 
     // ==============================
     // Instrumentation Tests
     // ==============================
-
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)
@@ -119,7 +115,6 @@ dependencies {
     // ==============================
     // Debug
     // ==============================
-
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }
