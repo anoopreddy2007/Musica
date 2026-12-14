@@ -8,9 +8,10 @@ import androidx.room.RoomDatabase
         LikedSongEntity::class,
         HistoryEntity::class,
         PlaylistEntity::class,
-        PlaylistSongEntity::class
+        PlaylistSongEntity::class,
+        DownloadedSongEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class MusicaDatabase : RoomDatabase() {
@@ -22,4 +23,6 @@ abstract class MusicaDatabase : RoomDatabase() {
     abstract fun playlistDao(): PlaylistDao
 
     abstract fun playlistSongDao(): PlaylistSongDao
+
+    abstract fun downloadedSongDao(): DownloadedSongDao
 }
