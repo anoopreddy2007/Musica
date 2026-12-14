@@ -58,6 +58,7 @@ import com.musica.app.ui.components.MiniPlayer
 import com.musica.app.ui.explore.ExploreScreen
 import com.musica.app.ui.history.HistoryScreen
 import com.musica.app.ui.home.HomeScreen
+import com.musica.app.ui.library.DownloadsScreen
 import com.musica.app.ui.library.LibraryScreen
 import com.musica.app.ui.library.LibraryViewModel
 import com.musica.app.ui.library.LibraryViewModelFactory
@@ -96,7 +97,8 @@ fun MusicaNavigation(
             database.likedSongDao(),
             database.historyDao(),
             database.playlistDao(),
-            database.playlistSongDao()
+            database.playlistSongDao(),
+            database.downloadedSongDao()
         )
     }
 
@@ -327,6 +329,15 @@ fun MusicaNavigation(
                         navController = navController,
                         libraryViewModel = libraryViewModel,
                         playbackViewModel = playbackViewModel
+                    )
+                }
+
+                composable(Screen.Downloads.route) {
+                    DownloadsScreen(
+                        navController = navController,
+                        libraryViewModel = libraryViewModel,
+                        playbackViewModel = playbackViewModel,
+                        onAddToPlaylist = { }
                     )
                 }
 
