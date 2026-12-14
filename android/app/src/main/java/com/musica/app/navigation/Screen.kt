@@ -73,4 +73,9 @@ sealed class Screen(
         route = "settings",
         title = "Settings"
     )
+
+    data object Downloads : Screen(
+        route = "downloads",
+        title = "Downloads"
+    )
 }
