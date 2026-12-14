@@ -1,6 +1,8 @@
 package com.musica.app.ui.playlist
 
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.widget.Toast
 
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -27,6 +29,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
@@ -63,6 +67,8 @@ import androidx.navigation.NavController
 
 import coil.compose.AsyncImage
 
+import com.musica.app.data.local.DownloadTaskState
+import com.musica.app.data.local.SongDownloadManager
 import com.musica.app.data.model.Song
 import com.musica.app.navigation.Screen
 import com.musica.app.ui.library.LibraryViewModel
@@ -87,6 +93,20 @@ fun PlaylistScreen(
     val context = LocalContext.current
 
     val viewModel = libraryViewModel
+
+    val downloadManager = remember(context) {
+        SongDownloadManager.getInstance(context)
+    }
+
+    val activeDownloads by
+        downloadManager.activeStates.collectAsState()
+
+    val downloadedSongs by
+        viewModel.downloadedSongs.collectAsState()
+
+    val downloadedIds = remember(downloadedSongs) {
+        downloadedSongs.map { it.videoId }.toSet()
+    }
 
     // =====================================================
     // PLAYLISTS
@@ -204,10 +224,6 @@ fun PlaylistScreen(
                         context = context,
                         uri = uri
                     )
-
-                // -----------------------------------------
-                // ADD VALID SONGS TO CURRENT PLAYLIST
-                // -----------------------------------------
 
                 result.songs.forEach { song ->
 
@@ -526,6 +542,10 @@ fun PlaylistScreen(
                         )
                     }
 
+                    val taskState = activeDownloads[song.videoId]
+                    val isDownloaded = song.videoId in downloadedIds || taskState is DownloadTaskState.Completed
+                    val isDownloading = taskState is DownloadTaskState.Downloading
+
                     PlaylistSongRow(
                         index =
                             index + 1,
@@ -544,6 +564,12 @@ fun PlaylistScreen(
 
                         thumbnail =
                             song.thumbnail,
+
+                        isDownloaded =
+                            isDownloaded,
+
+                        isDownloading =
+                            isDownloading,
 
                         onPlay = {
                             val allPlayable = songs.map { s ->
@@ -578,6 +604,34 @@ fun PlaylistScreen(
                                 "Added to queue",
                                 Toast.LENGTH_SHORT
                             ).show()
+                        },
+
+                        onDownload = {
+                            Toast.makeText(
+                                context,
+                                "Downloading ${song.title}...",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            downloadManager.downloadSong(playableSong) { result ->
+                                Handler(Looper.getMainLooper()).post {
+                                    result.fold(
+                                        onSuccess = {
+                                            Toast.makeText(
+                                                context,
+                                                "Downloaded for offline play",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        },
+                                        onFailure = { err ->
+                                            Toast.makeText(
+                                                context,
+                                                "Download failed: ${err.message}",
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        }
+                                    )
+                                }
+                            }
                         },
 
                         onRemove = {
@@ -695,19 +749,11 @@ private fun buildPlaylistCsv(
     val builder =
         StringBuilder()
 
-    // -----------------------------------------
-    // HEADER
-    // -----------------------------------------
-
     builder.append(
         "title,artists,album,duration,videoId,thumbnail"
     )
 
     builder.append('\n')
-
-    // -----------------------------------------
-    // SONGS
-    // -----------------------------------------
 
     songs.forEach { song ->
 
@@ -835,20 +881,12 @@ private fun importPlaylistCsv(
         )
     }
 
-    // =================================================
-    // HEADER
-    // =================================================
-
     val header =
         parseCsvLine(
             lines.first()
         ).map {
             it.trim()
         }
-
-    // =================================================
-    // COLUMN INDEXES
-    // =================================================
 
     val videoIdIndex =
         findColumn(
@@ -893,10 +931,6 @@ private fun importPlaylistCsv(
             "thumbnail"
         )
 
-    // =================================================
-    // PARSE SONGS
-    // =================================================
-
     val importedSongs =
         mutableListOf<Song>()
 
@@ -906,7 +940,6 @@ private fun importPlaylistCsv(
         .drop(1)
         .forEach { line ->
 
-            // Empty row
             if (line.isBlank()) {
                 return@forEach
             }
@@ -916,10 +949,6 @@ private fun importPlaylistCsv(
                 val columns =
                     parseCsvLine(line)
 
-                // -----------------------------------------
-                // VIDEO ID
-                // -----------------------------------------
-
                 val videoId =
                     getColumn(
                         columns,
@@ -928,17 +957,12 @@ private fun importPlaylistCsv(
                         ?.trim()
                         ?: ""
 
-                // videoId is mandatory
                 if (videoId.isBlank()) {
 
                     skipped++
 
                     return@forEach
                 }
-
-                // -----------------------------------------
-                // TITLE
-                // -----------------------------------------
 
                 val title =
                     getColumn(
@@ -950,10 +974,6 @@ private fun importPlaylistCsv(
                             it.isNotBlank()
                         }
                         ?: "Unknown title"
-
-                // -----------------------------------------
-                // ARTISTS
-                // -----------------------------------------
 
                 val artistsText =
                     getColumn(
@@ -980,10 +1000,6 @@ private fun importPlaylistCsv(
                             }
                     }
 
-                // -----------------------------------------
-                // ALBUM
-                // -----------------------------------------
-
                 val album =
                     getColumn(
                         columns,
@@ -993,10 +1009,6 @@ private fun importPlaylistCsv(
                         ?.takeIf {
                             it.isNotBlank()
                         }
-
-                // -----------------------------------------
-                // DURATION
-                // -----------------------------------------
 
                 val duration =
                     getColumn(
@@ -1008,10 +1020,6 @@ private fun importPlaylistCsv(
                             it.isNotBlank()
                         }
 
-                // -----------------------------------------
-                // THUMBNAIL
-                // -----------------------------------------
-
                 val thumbnail =
                     getColumn(
                         columns,
@@ -1021,10 +1029,6 @@ private fun importPlaylistCsv(
                         ?.takeIf {
                             it.isNotBlank()
                         }
-
-                // -----------------------------------------
-                // CREATE SONG
-                // -----------------------------------------
 
                 importedSongs.add(
                     Song(
@@ -1132,10 +1136,6 @@ private fun parseCsvLine(
 
         when {
 
-            // -----------------------------------------
-            // QUOTE
-            // -----------------------------------------
-
             character == '"' -> {
 
                 if (
@@ -1155,10 +1155,6 @@ private fun parseCsvLine(
                 }
             }
 
-            // -----------------------------------------
-            // COMMA
-            // -----------------------------------------
-
             character == ',' &&
                 !insideQuotes -> {
 
@@ -1168,10 +1164,6 @@ private fun parseCsvLine(
 
                 current.clear()
             }
-
-            // -----------------------------------------
-            // NORMAL CHARACTER
-            // -----------------------------------------
 
             else -> {
 
@@ -1183,10 +1175,6 @@ private fun parseCsvLine(
 
         index++
     }
-
-    // -----------------------------------------
-    // LAST COLUMN
-    // -----------------------------------------
 
     result.add(
         current.toString()
@@ -1268,10 +1256,6 @@ private fun PlaylistHeader(
                 )
             }
 
-            // -----------------------------------------
-            // BACK
-            // -----------------------------------------
-
             IconButton(
                 onClick = onBack,
 
@@ -1298,10 +1282,6 @@ private fun PlaylistHeader(
                 )
             }
 
-            // -----------------------------------------
-            // DELETE
-            // -----------------------------------------
-
             IconButton(
                 onClick = onDelete,
 
@@ -1327,10 +1307,6 @@ private fun PlaylistHeader(
                         Modifier.size(25.dp)
                 )
             }
-
-            // -----------------------------------------
-            // PLAYLIST INFO
-            // -----------------------------------------
 
             Column(
                 modifier =
@@ -1419,10 +1395,6 @@ private fun PlaylistActions(
                     vertical = 16.dp
                 )
     ) {
-
-        // =============================================
-        // PLAY / SHUFFLE
-        // =============================================
 
         Row(
             verticalAlignment =
@@ -1527,10 +1499,6 @@ private fun PlaylistActions(
             modifier =
                 Modifier.height(4.dp)
         )
-
-        // =============================================
-        // CSV ACTIONS
-        // =============================================
 
         Row(
             modifier =
@@ -1721,9 +1689,12 @@ private fun PlaylistSongRow(
     album: String?,
     duration: String?,
     thumbnail: String?,
+    isDownloaded: Boolean,
+    isDownloading: Boolean,
     onPlay: () -> Unit,
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
+    onDownload: () -> Unit,
     onRemove: () -> Unit
 ) {
 
@@ -1835,6 +1806,17 @@ private fun PlaylistSongRow(
             )
         }
 
+        if (isDownloaded) {
+            Icon(
+                imageVector = Icons.Default.DownloadDone,
+                contentDescription = "Downloaded",
+                tint = Color(0xFF4CAF50),
+                modifier = Modifier
+                    .padding(end = 6.dp)
+                    .size(16.dp)
+            )
+        }
+
         if (!duration.isNullOrBlank()) {
 
             Text(
@@ -1937,6 +1919,31 @@ private fun PlaylistSongRow(
                     onClick = {
                         menuExpanded = false
                         onAddToQueue()
+                    }
+                )
+
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = when {
+                                isDownloading -> "Downloading..."
+                                isDownloaded -> "Downloaded"
+                                else -> "Download offline"
+                            },
+                            color = if (isDownloaded) Color(0xFF4CAF50) else Color.White
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (isDownloaded) Icons.Default.DownloadDone else Icons.Default.Download,
+                            contentDescription = null,
+                            tint = if (isDownloaded) Color(0xFF4CAF50) else Color.White
+                        )
+                    },
+                    enabled = !isDownloading && !isDownloaded,
+                    onClick = {
+                        menuExpanded = false
+                        onDownload()
                     }
                 )
 
