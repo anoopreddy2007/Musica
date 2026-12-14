@@ -1,5 +1,7 @@
 package com.musica.app.data.repository
 
+import com.musica.app.data.local.DownloadedSongDao
+import com.musica.app.data.local.DownloadedSongEntity
 import com.musica.app.data.local.HistoryDao
 import com.musica.app.data.local.HistoryEntity
 import com.musica.app.data.local.LikedSongDao
@@ -10,12 +12,14 @@ import com.musica.app.data.local.PlaylistSongDao
 import com.musica.app.data.local.PlaylistSongEntity
 import com.musica.app.data.model.Song
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 class LibraryRepository(
     private val likedSongDao: LikedSongDao,
     private val historyDao: HistoryDao,
     private val playlistDao: PlaylistDao,
-    private val playlistSongDao: PlaylistSongDao
+    private val playlistSongDao: PlaylistSongDao,
+    private val downloadedSongDao: DownloadedSongDao? = null
 ) {
 
     // ==========================================
@@ -194,5 +198,17 @@ class LibraryRepository(
         playlistId: Long
     ) {
         playlistSongDao.deleteAllFromPlaylist(playlistId)
+    }
+
+    // ==========================================
+    // DOWNLOADED SONGS (OFFLINE)
+    // ==========================================
+
+    fun getDownloadedSongs(): Flow<List<DownloadedSongEntity>> {
+        return downloadedSongDao?.getAll() ?: flowOf(emptyList())
+    }
+
+    fun isDownloaded(videoId: String): Flow<Boolean> {
+        return downloadedSongDao?.isDownloaded(videoId) ?: flowOf(false)
     }
 }
