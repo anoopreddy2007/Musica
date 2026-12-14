@@ -1,5 +1,8 @@
 package com.musica.app.ui.player
 
+import com.musica.app.player.MusicService
+
+
 import android.app.Application
 import android.content.ComponentName
 import android.net.Uri
@@ -13,13 +16,14 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.musica.app.data.extractor.AudioStreamResolver
+import com.musica.app.data.extractor.ResolvedAudio
 import com.musica.app.data.local.AppSettings
 import com.musica.app.data.local.DatabaseProvider
+import com.musica.app.data.local.SongDownloadManager
 import com.musica.app.data.model.Song
 import com.musica.app.data.remote.MusicaApiClient
 import com.musica.app.data.repository.LibraryRepository
 import com.musica.app.data.repository.SearchRepository
-import com.musica.app.player.MusicService
 import com.musica.app.util.ThumbnailUtils
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -37,6 +41,7 @@ class PlaybackViewModel(
     // ==========================================
 
     private val streamResolver = AudioStreamResolver(application)
+    private val downloadManager = SongDownloadManager.getInstance(application)
     private val appSettings = AppSettings(application)
     private val searchRepository = SearchRepository(MusicaApiClient.api)
 
@@ -54,9 +59,29 @@ class PlaybackViewModel(
                     database.likedSongDao(),
                     database.historyDao(),
                     database.playlistDao(),
-                    database.playlistSongDao()
+                    database.playlistSongDao(),
+                    database.downloadedSongDao()
                 )
             }
+
+    // ==========================================
+    // OFFLINE-FIRST AUDIO RESOLUTION
+    // ==========================================
+
+    private suspend fun resolveOfflineOrStream(song: Song): Result<ResolvedAudio> {
+        val localUri = downloadManager.getOfflineAudioUri(song.videoId)
+        if (!localUri.isNullOrBlank()) {
+            return Result.success(
+                ResolvedAudio(
+                    song = song,
+                    url = localUri,
+                    mimeType = "audio/mp4",
+                    bitrate = 128000
+                )
+            )
+        }
+        return streamResolver.resolve(song)
+    }
 
     // ==========================================
     // MEDIA CONTROLLER
@@ -358,7 +383,7 @@ class PlaybackViewModel(
             _error.value = null
             try {
                 val controller = mediaController ?: return@launch
-                val result = streamResolver.resolve(song)
+                val result = resolveOfflineOrStream(song)
                 result.fold(
                     onSuccess = { resolved ->
                         if (index in 0 until controller.mediaItemCount) {
@@ -404,7 +429,7 @@ class PlaybackViewModel(
             delay(12_000L)
             if (!controller.isPlaying) return@launch
 
-            val result = streamResolver.resolve(nextSong)
+            val result = resolveOfflineOrStream(nextSong)
             result.onSuccess { resolved ->
                 if (nextIndex in 0 until controller.mediaItemCount) {
                     val stillSame = controller.getMediaItemAt(nextIndex)
@@ -434,7 +459,7 @@ class PlaybackViewModel(
                 val controller = mediaController
                     ?: throw Exception("Music player is still starting")
 
-                val result = streamResolver.resolve(song)
+                val result = resolveOfflineOrStream(song)
 
                 result.fold(
                     onSuccess = { resolved ->
@@ -488,7 +513,7 @@ class PlaybackViewModel(
                 var firstResolvedSong: Song? = null
 
                 for (i in orderedSongs.indices) {
-                    val res = streamResolver.resolve(orderedSongs[i])
+                    val res = resolveOfflineOrStream(orderedSongs[i])
                     val audio = res.getOrNull()
                     if (audio != null && audio.url.isNotBlank()) {
                         startIndex = i
@@ -844,14 +869,15 @@ class PlaybackViewModel(
                 title = "Loading...",
                 artists = emptyList()
             )
-            val result = streamResolver.resolve(placeholder)
+            val result = resolveOfflineOrStream(placeholder)
             result.fold(
                 onSuccess = { resolved ->
                     val actualSong = Song(
                         videoId = videoId,
-                        title = resolved.resolvedTitle ?: "YouTube Track",
-                        artists = emptyList(),
+                        title = resolved.resolvedTitle ?: resolved.song.title.takeIf { it != "Loading..." } ?: "YouTube Track",
+                        artists = resolved.song.artists,
                         thumbnail = resolved.resolvedThumbnail
+                            ?: resolved.song.thumbnail
                             ?: ThumbnailUtils.toHighRes(null, videoId, targetSizePx = 1080)
                     )
                     val controller = mediaController
@@ -878,7 +904,7 @@ class PlaybackViewModel(
     private fun recoverStream(song: Song, resumePositionMs: Long) {
         viewModelScope.launch {
             _isLoading.value = true
-            val result = streamResolver.resolve(song)
+            val result = resolveOfflineOrStream(song)
             result.fold(
                 onSuccess = { resolved ->
                     val controller = mediaController ?: return@fold
@@ -915,7 +941,7 @@ class PlaybackViewModel(
                 val nextSong = result.getOrNull()
                     ?.firstOrNull { it.videoId != current.videoId && it.videoId !in existingIds }
                 if (nextSong != null) {
-                    val resolved = streamResolver.resolve(nextSong)
+                    val resolved = resolveOfflineOrStream(nextSong)
                     resolved.onSuccess { audio ->
                         val controller = mediaController ?: return@onSuccess
                         val upgradedSong = audio.song
@@ -958,7 +984,7 @@ class PlaybackViewModel(
         _currentSong.value = targetSong
         _currentQueueIndex.value = targetIndex
         viewModelScope.launch {
-            val resolved = streamResolver.resolve(targetSong)
+            val resolved = resolveOfflineOrStream(targetSong)
             resolved.onSuccess { audio ->
                 if (controller.mediaItemCount == 0) {
                     val items = session.songs.mapIndexed { idx, s ->
