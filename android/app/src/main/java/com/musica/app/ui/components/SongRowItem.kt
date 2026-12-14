@@ -1,6 +1,9 @@
 package com.musica.app.ui.components
 
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -14,6 +17,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MoreVert
@@ -35,6 +41,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,10 +56,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.musica.app.data.local.DownloadTaskState
+import com.musica.app.data.local.SongDownloadManager
 import com.musica.app.data.model.Song
 import com.musica.app.ui.library.LibraryViewModel
 import com.musica.app.ui.player.PlaybackViewModel
 import com.musica.app.util.ThumbnailUtils
+import kotlinx.coroutines.launch
 
 @Composable
 fun SongRowItem(
@@ -65,10 +75,19 @@ fun SongRowItem(
     onAddToPlaylist: (Song) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val thumbPx = with(LocalDensity.current) { 58.dp.roundToPx() }
 
     val likedFlow = remember(song.videoId) { libraryViewModel.isLiked(song.videoId) }
     val dbIsLiked by likedFlow.collectAsState()
+
+    val downloadManager = remember { SongDownloadManager.getInstance(context) }
+    val downloadStates by downloadManager.activeStates.collectAsState()
+    val taskState = downloadStates[song.videoId]
+
+    val downloadedFlow = remember(song.videoId) { libraryViewModel.isDownloaded(song.videoId) }
+    val isDownloadedDb by downloadedFlow.collectAsState()
+    val isOfflineAvailable = isDownloadedDb || taskState is DownloadTaskState.Completed
 
     var optimisticLiked by remember(song.videoId) { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(dbIsLiked) {
@@ -173,6 +192,42 @@ fun SongRowItem(
             }
         }
 
+        when (taskState) {
+            is DownloadTaskState.Downloading -> {
+                Box(
+                    modifier = Modifier.size(36.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (taskState.progress >= 0f) {
+                        CircularProgressIndicator(
+                            progress = { taskState.progress },
+                            modifier = Modifier.size(18.dp),
+                            color = Color(0xFF4ADE80),
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            color = Color(0xFF4ADE80),
+                            strokeWidth = 2.dp
+                        )
+                    }
+                }
+            }
+            else -> {
+                if (isOfflineAvailable) {
+                    Icon(
+                        imageVector = Icons.Default.DownloadDone,
+                        contentDescription = "Downloaded offline",
+                        tint = Color(0xFF4ADE80),
+                        modifier = Modifier
+                            .padding(horizontal = 4.dp)
+                            .size(18.dp)
+                    )
+                }
+            }
+        }
+
         if (isCurrentSong) {
             if (isPlaybackLoading) {
                 CircularProgressIndicator(
@@ -216,6 +271,56 @@ fun SongRowItem(
                     onDismissRequest = { showMenu = false },
                     containerColor = Color(0xFF202020)
                 ) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = if (isOfflineAvailable) "Remove download" else "Download offline",
+                                color = Color.White
+                            )
+                        },
+                        onClick = {
+                            showMenu = false
+                            if (isOfflineAvailable) {
+                                scope.launch {
+                                    downloadManager.removeDownload(song.videoId)
+                                }
+                            } else {
+                                Toast.makeText(
+                                    context,
+                                    "Downloading \"${song.title}\"...",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                downloadManager.downloadSong(song) { result ->
+                                    Handler(Looper.getMainLooper()).post {
+                                        result.fold(
+                                            onSuccess = {
+                                                Toast.makeText(
+                                                    context,
+                                                    "Saved \"${song.title}\" offline",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            },
+                                            onFailure = { err ->
+                                                Toast.makeText(
+                                                    context,
+                                                    "Download failed: ${err.message ?: "Error"}",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = if (isOfflineAvailable) Icons.Default.DeleteOutline else Icons.Default.Download,
+                                contentDescription = null,
+                                tint = if (isOfflineAvailable) Color(0xFFFF6B6B) else Color(0xFF4ADE80)
+                            )
+                        }
+                    )
+
                     DropdownMenuItem(
                         text = { Text("Play next", color = Color.White) },
                         onClick = {
