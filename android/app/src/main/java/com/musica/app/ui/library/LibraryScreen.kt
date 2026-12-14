@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.History
@@ -91,6 +92,7 @@ fun LibraryScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val playlists by libraryViewModel.playlists.collectAsStateWithLifecycle()
+    val downloadedSongs by libraryViewModel.downloadedSongs.collectAsStateWithLifecycle()
 
     var sortBy by remember { mutableStateOf(PlaylistSortBy.DATE_ADDED) }
     var sortAscending by remember { mutableStateOf(false) }
@@ -328,11 +330,11 @@ fun LibraryScreen(
                         onClick = { navController.navigate(Screen.LikedSongs.route) }
                     )
                     LibraryQuickTile(
-                        title = "History",
-                        icon = Icons.Default.History,
-                        iconTint = Color.White,
+                        title = if (downloadedSongs.isNotEmpty()) "Downloads (${downloadedSongs.size})" else "Downloads",
+                        icon = Icons.Default.DownloadDone,
+                        iconTint = Color(0xFF4ADE80),
                         modifier = Modifier.weight(1f),
-                        onClick = { navController.navigate(Screen.History.route) }
+                        onClick = { navController.navigate("downloads") }
                     )
                 }
             }
