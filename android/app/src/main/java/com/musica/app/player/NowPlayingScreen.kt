@@ -1,5 +1,8 @@
 package com.musica.app.ui.player
 
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -36,6 +39,8 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -90,6 +95,8 @@ import androidx.compose.ui.zIndex
 import androidx.media3.common.Player
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.musica.app.data.local.DownloadTaskState
+import com.musica.app.data.local.SongDownloadManager
 import com.musica.app.data.model.Song
 import com.musica.app.ui.library.LibraryViewModel
 import com.musica.app.ui.theme.DynamicAlbumColors
@@ -172,6 +179,14 @@ fun NowPlayingScreen(
         animationSpec = spring(dampingRatio = 0.55f, stiffness = 500f),
         label = "np_heart_scale"
     )
+
+    val downloadManager = remember(context) { SongDownloadManager.getInstance(context) }
+    val activeDownloads by downloadManager.activeStates.collectAsState()
+    val downloadState = currentSongId?.let { activeDownloads[it] }
+    val downloadedFlow = remember(currentSongId) {
+        if (currentSongId != null) libraryViewModel.isDownloaded(currentSongId) else null
+    }
+    val isDownloaded = downloadedFlow?.collectAsState()?.value ?: false
 
     var showQueue by remember { mutableStateOf(false) }
     var showLyrics by remember { mutableStateOf(false) }
@@ -418,8 +433,81 @@ fun NowPlayingScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.width(12.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
 
+                    // Offline Download Button right next to Like
+                    Box(
+                        modifier = Modifier
+                            .size(width = 48.dp, height = 42.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(albumTheme.surfaceElevated)
+                            .border(
+                                BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                                RoundedCornerShape(12.dp)
+                            )
+                            .clickable(enabled = downloadState !is DownloadTaskState.Downloading) {
+                                if (!isDownloaded) {
+                                    Toast.makeText(
+                                        context,
+                                        "Downloading ${currentSong.title}...",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                    downloadManager.downloadSong(currentSong) { result ->
+                                        Handler(Looper.getMainLooper()).post {
+                                            result.fold(
+                                                onSuccess = {
+                                                    Toast.makeText(
+                                                        context,
+                                                        "Downloaded for offline play",
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                },
+                                                onFailure = { err ->
+                                                    Toast.makeText(
+                                                        context,
+                                                        "Download failed: ${err.message}",
+                                                        Toast.LENGTH_LONG
+                                                    ).show()
+                                                }
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    Toast.makeText(
+                                        context,
+                                        "Already downloaded",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        when (downloadState) {
+                            is DownloadTaskState.Downloading -> {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    color = Color.White,
+                                    strokeWidth = 2.dp
+                                )
+                            }
+                            else -> {
+                                Icon(
+                                    imageVector = if (isDownloaded) {
+                                        Icons.Default.DownloadDone
+                                    } else {
+                                        Icons.Default.Download
+                                    },
+                                    contentDescription = if (isDownloaded) "Downloaded" else "Download",
+                                    tint = if (isDownloaded) albumTheme.accent else Color.White,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    // Like Button
                     Box(
                         modifier = Modifier
                             .size(width = 48.dp, height = 42.dp)
