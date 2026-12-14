@@ -58,6 +58,27 @@ class LibraryViewModel(
     }
 
     // ==========================================
+    // DOWNLOADED SONGS (OFFLINE)
+    // ==========================================
+
+    val downloadedSongs =
+        repository.getDownloadedSongs()
+            .stateIn(
+                viewModelScope,
+                SharingStarted.WhileSubscribed(5_000),
+                emptyList()
+            )
+
+    fun isDownloaded(videoId: String): StateFlow<Boolean> {
+        return repository.isDownloaded(videoId)
+            .stateIn(
+                viewModelScope,
+                SharingStarted.WhileSubscribed(5_000),
+                false
+            )
+    }
+
+    // ==========================================
     // HISTORY
     // ==========================================
 
