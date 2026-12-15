@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -72,6 +73,7 @@ import com.musica.app.ui.stats.StatsScreen
 import com.musica.app.ui.stats.StatsViewModel
 import com.musica.app.ui.stats.StatsViewModelFactory
 import com.musica.app.ui.theme.DynamicAlbumColors
+import com.musica.app.ui.theme.LocalAlbumTheme
 import com.musica.app.ui.theme.rememberDynamicAlbumColors
 import com.musica.app.util.ThumbnailUtils
 
@@ -164,278 +166,280 @@ fun MusicaNavigation(
     val currentDestination = navBackStackEntry?.destination
     val isNowPlaying = currentDestination?.route == Screen.NowPlaying.route
 
-    Scaffold(
-        containerColor = Color.Transparent,
-        bottomBar = {
-            if (!isNowPlaying) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            Brush.verticalGradient(
-                                0.0f to Color.Transparent,
-                                0.35f to albumTheme.gradientBottom.copy(alpha = 0.88f),
-                                1.0f to albumTheme.gradientBottom
-                            )
-                        )
-                        .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    MiniPlayer(
-                        song = currentSong,
-                        isPlaying = isPlaying,
-                        isLoading = isPlaybackLoading,
-                        albumTheme = albumTheme,
-                        onPrevious = { playbackViewModel.previousSong() },
-                        onPlayPause = { playbackViewModel.togglePlayPause() },
-                        onNext = { playbackViewModel.nextSong() },
-                        onOpenPlayer = { navController.navigate(Screen.NowPlaying.route) }
-                    )
-
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .height(58.dp)
-                                .clip(CircleShape)
-                                .background(albumTheme.surfaceContainer.copy(alpha = 0.96f))
-                                .border(
-                                    BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-                                    CircleShape
+    CompositionLocalProvider(LocalAlbumTheme provides albumTheme) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            bottomBar = {
+                if (!isNowPlaying) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.verticalGradient(
+                                    0.0f to Color.Transparent,
+                                    0.35f to albumTheme.gradientBottom.copy(alpha = 0.88f),
+                                    1.0f to albumTheme.gradientBottom
                                 )
-                                .padding(horizontal = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            )
+                            .navigationBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        MiniPlayer(
+                            song = currentSong,
+                            isPlaying = isPlaying,
+                            isLoading = isPlaybackLoading,
+                            albumTheme = albumTheme,
+                            onPrevious = { playbackViewModel.previousSong() },
+                            onPlayPause = { playbackViewModel.togglePlayPause() },
+                            onNext = { playbackViewModel.nextSong() },
+                            onOpenPlayer = { navController.navigate(Screen.NowPlaying.route) }
+                        )
+
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center
                         ) {
-                            bottomScreens.forEach { screen ->
-                                val selected = currentDestination
-                                    ?.hierarchy
-                                    ?.any { it.route == screen.route } == true
+                            Row(
+                                modifier = Modifier
+                                    .height(58.dp)
+                                    .clip(CircleShape)
+                                    .background(albumTheme.surfaceContainer.copy(alpha = 0.96f))
+                                    .border(
+                                        BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                                        CircleShape
+                                    )
+                                    .padding(horizontal = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                bottomScreens.forEach { screen ->
+                                    val selected = currentDestination
+                                        ?.hierarchy
+                                        ?.any { it.route == screen.route } == true
 
-                                val icon = when (screen) {
-                                    Screen.Home -> if (selected) Icons.Filled.Home else Icons.Outlined.Home
-                                    Screen.Search -> if (selected) Icons.Filled.Search else Icons.Outlined.Search
-                                    Screen.Explore -> if (selected) Icons.Filled.Explore else Icons.Outlined.Explore
-                                    Screen.Library -> if (selected) Icons.Filled.LibraryMusic else Icons.Outlined.LibraryMusic
-                                    else -> Icons.Filled.Home
-                                }
+                                    val icon = when (screen) {
+                                        Screen.Home -> if (selected) Icons.Filled.Home else Icons.Outlined.Home
+                                        Screen.Search -> if (selected) Icons.Filled.Search else Icons.Outlined.Search
+                                        Screen.Explore -> if (selected) Icons.Filled.Explore else Icons.Outlined.Explore
+                                        Screen.Library -> if (selected) Icons.Filled.LibraryMusic else Icons.Outlined.LibraryMusic
+                                        else -> Icons.Filled.Home
+                                    }
 
-                                Box(
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (selected) {
-                                                albumTheme.accent.copy(alpha = 0.24f)
-                                            } else {
-                                                Color.Transparent
-                                            }
-                                        )
-                                        .clickable {
-                                            val startDestId = navController.graph.findStartDestination().id
-                                            if (screen == Screen.Home) {
-                                                val popped = navController.popBackStack(
-                                                    route = Screen.Home.route,
-                                                    inclusive = false
-                                                )
-                                                if (!popped) {
-                                                    navController.navigate(Screen.Home.route) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (selected) {
+                                                    albumTheme.accent.copy(alpha = 0.24f)
+                                                } else {
+                                                    Color.Transparent
+                                                }
+                                            )
+                                            .clickable {
+                                                val startDestId = navController.graph.findStartDestination().id
+                                                if (screen == Screen.Home) {
+                                                    val popped = navController.popBackStack(
+                                                        route = Screen.Home.route,
+                                                        inclusive = false
+                                                    )
+                                                    if (!popped) {
+                                                        navController.navigate(Screen.Home.route) {
+                                                            popUpTo(startDestId) {
+                                                                inclusive = false
+                                                                saveState = false
+                                                            }
+                                                            launchSingleTop = true
+                                                            restoreState = false
+                                                        }
+                                                    }
+                                                } else {
+                                                    navController.navigate(screen.route) {
                                                         popUpTo(startDestId) {
-                                                            inclusive = false
-                                                            saveState = false
+                                                            saveState = true
                                                         }
                                                         launchSingleTop = true
-                                                        restoreState = false
+                                                        restoreState = true
                                                     }
                                                 }
-                                            } else {
-                                                navController.navigate(screen.route) {
-                                                    popUpTo(startDestId) {
-                                                        saveState = true
-                                                    }
-                                                    launchSingleTop = true
-                                                    restoreState = true
-                                                }
-                                            }
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = icon,
-                                        contentDescription = screen.title,
-                                        tint = if (selected) albumTheme.accent else Color.White.copy(alpha = 0.72f),
-                                        modifier = Modifier.size(23.dp)
-                                    )
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = icon,
+                                            contentDescription = screen.title,
+                                            tint = if (selected) albumTheme.accent else Color.White.copy(alpha = 0.72f),
+                                            modifier = Modifier.size(23.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-        }
-    ) { _ ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to albumTheme.gradientTop,
-                        0.45f to albumTheme.gradientMid,
-                        1.0f to albumTheme.gradientBottom
+        ) { _ ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to albumTheme.gradientTop,
+                            0.45f to albumTheme.gradientMid,
+                            1.0f to albumTheme.gradientBottom
+                        )
                     )
-                )
-        ) {
-            NavHost(
-                navController = navController,
-                startDestination = Screen.Home.route,
-                modifier = Modifier.fillMaxSize()
             ) {
-                composable(Screen.Home.route) {
-                    HomeScreen(
-                        navController = navController,
-                        libraryViewModel = libraryViewModel,
-                        playbackViewModel = playbackViewModel
-                    )
-                }
+                NavHost(
+                    navController = navController,
+                    startDestination = Screen.Home.route,
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    composable(Screen.Home.route) {
+                        HomeScreen(
+                            navController = navController,
+                            libraryViewModel = libraryViewModel,
+                            playbackViewModel = playbackViewModel
+                        )
+                    }
 
-                composable(Screen.Explore.route) {
-                    ExploreScreen(
-                        navController = navController,
-                        libraryViewModel = libraryViewModel,
-                        playbackViewModel = playbackViewModel
-                    )
-                }
+                    composable(Screen.Explore.route) {
+                        ExploreScreen(
+                            navController = navController,
+                            libraryViewModel = libraryViewModel,
+                            playbackViewModel = playbackViewModel
+                        )
+                    }
 
-                composable(Screen.Search.route) {
-                    SearchScreen(
-                        navController = navController,
-                        libraryViewModel = libraryViewModel,
-                        playbackViewModel = playbackViewModel
-                    )
-                }
+                    composable(Screen.Search.route) {
+                        SearchScreen(
+                            navController = navController,
+                            libraryViewModel = libraryViewModel,
+                            playbackViewModel = playbackViewModel
+                        )
+                    }
 
-                composable(Screen.Library.route) {
-                    LibraryScreen(
-                        navController = navController,
-                        libraryViewModel = libraryViewModel
-                    )
-                }
+                    composable(Screen.Library.route) {
+                        LibraryScreen(
+                            navController = navController,
+                            libraryViewModel = libraryViewModel
+                        )
+                    }
 
-                composable(Screen.LikedSongs.route) {
-                    LikedSongsScreen(
-                        navController = navController,
-                        libraryViewModel = libraryViewModel,
-                        playbackViewModel = playbackViewModel
-                    )
-                }
+                    composable(Screen.LikedSongs.route) {
+                        LikedSongsScreen(
+                            navController = navController,
+                            libraryViewModel = libraryViewModel,
+                            playbackViewModel = playbackViewModel
+                        )
+                    }
 
-                composable(Screen.Downloads.route) {
-                    DownloadsScreen(
-                        navController = navController,
-                        libraryViewModel = libraryViewModel,
-                        playbackViewModel = playbackViewModel,
-                        onAddToPlaylist = { }
-                    )
-                }
+                    composable(Screen.Downloads.route) {
+                        DownloadsScreen(
+                            navController = navController,
+                            libraryViewModel = libraryViewModel,
+                            playbackViewModel = playbackViewModel,
+                            onAddToPlaylist = { }
+                        )
+                    }
 
-                composable(Screen.History.route) {
-                    HistoryScreen(
-                        libraryViewModel = libraryViewModel,
-                        playbackViewModel = playbackViewModel,
-                        navController = navController
-                    )
-                }
+                    composable(Screen.History.route) {
+                        HistoryScreen(
+                            libraryViewModel = libraryViewModel,
+                            playbackViewModel = playbackViewModel,
+                            navController = navController
+                        )
+                    }
 
-                composable(Screen.Stats.route) {
-                    StatsScreen(
-                        viewModel = statsViewModel,
-                        playbackViewModel = playbackViewModel,
-                        navController = navController
-                    )
-                }
+                    composable(Screen.Stats.route) {
+                        StatsScreen(
+                            viewModel = statsViewModel,
+                            playbackViewModel = playbackViewModel,
+                            navController = navController
+                        )
+                    }
 
-                composable(
-                    route = Screen.Playlist.route,
-                    arguments = listOf(
-                        navArgument("playlistId") { type = NavType.LongType }
-                    )
-                ) { backStackEntry ->
-                    val playlistId = backStackEntry.arguments?.getLong("playlistId") ?: 0L
-                    PlaylistScreen(
-                        playlistId = playlistId,
-                        navController = navController,
-                        libraryViewModel = libraryViewModel,
-                        playbackViewModel = playbackViewModel
-                    )
-                }
+                    composable(
+                        route = Screen.Playlist.route,
+                        arguments = listOf(
+                            navArgument("playlistId") { type = NavType.LongType }
+                        )
+                    ) { backStackEntry ->
+                        val playlistId = backStackEntry.arguments?.getLong("playlistId") ?: 0L
+                        PlaylistScreen(
+                            playlistId = playlistId,
+                            navController = navController,
+                            libraryViewModel = libraryViewModel,
+                            playbackViewModel = playbackViewModel
+                        )
+                    }
 
-                composable(
-                    route = Screen.Artist.route,
-                    arguments = listOf(
-                        navArgument("channelId") { type = NavType.StringType },
-                        navArgument("name") {
-                            type = NavType.StringType
-                            defaultValue = ""
-                        }
-                    )
-                ) { backStackEntry ->
-                    val channelId = backStackEntry.arguments?.getString("channelId").orEmpty()
-                    val name = backStackEntry.arguments?.getString("name").orEmpty()
+                    composable(
+                        route = Screen.Artist.route,
+                        arguments = listOf(
+                            navArgument("channelId") { type = NavType.StringType },
+                            navArgument("name") {
+                                type = NavType.StringType
+                                defaultValue = ""
+                            }
+                        )
+                    ) { backStackEntry ->
+                        val channelId = backStackEntry.arguments?.getString("channelId").orEmpty()
+                        val name = backStackEntry.arguments?.getString("name").orEmpty()
 
-                    ArtistScreen(
-                        channelId = channelId,
-                        artistNameHint = name,
-                        navController = navController,
-                        libraryViewModel = libraryViewModel,
-                        playbackViewModel = playbackViewModel
-                    )
-                }
+                        ArtistScreen(
+                            channelId = channelId,
+                            artistNameHint = name,
+                            navController = navController,
+                            libraryViewModel = libraryViewModel,
+                            playbackViewModel = playbackViewModel
+                        )
+                    }
 
-                composable(
-                    route = Screen.Album.route,
-                    arguments = listOf(
-                        navArgument("playlistId") { type = NavType.StringType },
-                        navArgument("title") {
-                            type = NavType.StringType
-                            defaultValue = ""
-                        },
-                        navArgument("artist") {
-                            type = NavType.StringType
-                            defaultValue = ""
-                        }
-                    )
-                ) { backStackEntry ->
-                    val playlistId = backStackEntry.arguments?.getString("playlistId").orEmpty()
-                    val title = backStackEntry.arguments?.getString("title").orEmpty()
-                    val artist = backStackEntry.arguments?.getString("artist").orEmpty()
+                    composable(
+                        route = Screen.Album.route,
+                        arguments = listOf(
+                            navArgument("playlistId") { type = NavType.StringType },
+                            navArgument("title") {
+                                type = NavType.StringType
+                                defaultValue = ""
+                            },
+                            navArgument("artist") {
+                                type = NavType.StringType
+                                defaultValue = ""
+                            }
+                        )
+                    ) { backStackEntry ->
+                        val playlistId = backStackEntry.arguments?.getString("playlistId").orEmpty()
+                        val title = backStackEntry.arguments?.getString("title").orEmpty()
+                        val artist = backStackEntry.arguments?.getString("artist").orEmpty()
 
-                    AlbumScreen(
-                        playlistId = playlistId,
-                        titleHint = title,
-                        artistHint = artist,
-                        navController = navController,
-                        libraryViewModel = libraryViewModel,
-                        playbackViewModel = playbackViewModel
-                    )
-                }
+                        AlbumScreen(
+                            playlistId = playlistId,
+                            titleHint = title,
+                            artistHint = artist,
+                            navController = navController,
+                            libraryViewModel = libraryViewModel,
+                            playbackViewModel = playbackViewModel
+                        )
+                    }
 
-                composable(Screen.NowPlaying.route) {
-                    NowPlayingScreen(
-                        playbackViewModel = playbackViewModel,
-                        libraryViewModel = libraryViewModel,
-                        onBack = { navController.popBackStack() }
-                    )
-                }
+                    composable(Screen.NowPlaying.route) {
+                        NowPlayingScreen(
+                            playbackViewModel = playbackViewModel,
+                            libraryViewModel = libraryViewModel,
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
 
-                composable(Screen.Settings.route) {
-                    SettingsScreen(
-                        navController = navController,
-                        appSettings = resolvedAppSettings,
-                        libraryViewModel = libraryViewModel
-                    )
+                    composable(Screen.Settings.route) {
+                        SettingsScreen(
+                            navController = navController,
+                            appSettings = resolvedAppSettings,
+                            libraryViewModel = libraryViewModel
+                        )
+                    }
                 }
             }
         }
