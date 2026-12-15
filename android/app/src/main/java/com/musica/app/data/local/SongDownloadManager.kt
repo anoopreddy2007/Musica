@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -29,6 +31,7 @@ class SongDownloadManager private constructor(context: Context) {
 
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val concurrencySemaphore = Semaphore(2)
     private val streamResolver = AudioStreamResolver(appContext)
     private val downloadedDao = DatabaseProvider.getDatabase(appContext).downloadedSongDao()
 
@@ -56,55 +59,57 @@ class SongDownloadManager private constructor(context: Context) {
         updateState(song.videoId, DownloadTaskState.Downloading(0f))
 
         scope.launch {
-            try {
-                val existing = downloadedDao.getByVideoId(song.videoId)
-                if (existing != null && File(existing.filePath).exists() && File(existing.filePath).length() > 0L) {
+            concurrencySemaphore.withPermit {
+                try {
+                    val existing = downloadedDao.getByVideoId(song.videoId)
+                    if (existing != null && File(existing.filePath).exists() && File(existing.filePath).length() > 0L) {
+                        updateState(song.videoId, DownloadTaskState.Completed)
+                        onResult?.invoke(Result.success(Unit))
+                        return@withPermit
+                    }
+
+                    val resolved = streamResolver.resolve(song).getOrThrow()
+                    val upgradedSong = resolved.song
+                    val ext = if (resolved.mimeType?.contains("webm", ignoreCase = true) == true) "webm" else "m4a"
+                    val targetFile = File(downloadsDir, "${song.videoId}.$ext")
+                    val tempFile = File(downloadsDir, "${song.videoId}.$ext.tmp")
+                    if (tempFile.exists()) tempFile.delete()
+
+                    downloadChunked(
+                        url = resolved.url,
+                        outputFile = tempFile,
+                        onProgress = { progress ->
+                            updateState(song.videoId, DownloadTaskState.Downloading(progress))
+                        }
+                    )
+
+                    if (targetFile.exists()) targetFile.delete()
+                    if (!tempFile.renameTo(targetFile)) {
+                        tempFile.copyTo(targetFile, overwrite = true)
+                        tempFile.delete()
+                    }
+
+                    downloadedDao.insert(
+                        DownloadedSongEntity(
+                            videoId = upgradedSong.videoId,
+                            title = upgradedSong.title,
+                            artists = upgradedSong.artists.joinToString(", "),
+                            album = upgradedSong.album,
+                            duration = upgradedSong.duration,
+                            thumbnail = upgradedSong.thumbnail,
+                            filePath = targetFile.absolutePath,
+                            fileSizeBytes = targetFile.length()
+                        )
+                    )
+
                     updateState(song.videoId, DownloadTaskState.Completed)
                     onResult?.invoke(Result.success(Unit))
-                    return@launch
+                } catch (e: Exception) {
+                    File(downloadsDir, "${song.videoId}.m4a.tmp").delete()
+                    File(downloadsDir, "${song.videoId}.webm.tmp").delete()
+                    updateState(song.videoId, DownloadTaskState.Failed(e.message ?: "Download failed"))
+                    onResult?.invoke(Result.failure(e))
                 }
-
-                val resolved = streamResolver.resolve(song).getOrThrow()
-                val upgradedSong = resolved.song
-                val ext = if (resolved.mimeType?.contains("webm", ignoreCase = true) == true) "webm" else "m4a"
-                val targetFile = File(downloadsDir, "${song.videoId}.$ext")
-                val tempFile = File(downloadsDir, "${song.videoId}.$ext.tmp")
-                if (tempFile.exists()) tempFile.delete()
-
-                downloadChunked(
-                    url = resolved.url,
-                    outputFile = tempFile,
-                    onProgress = { progress ->
-                        updateState(song.videoId, DownloadTaskState.Downloading(progress))
-                    }
-                )
-
-                if (targetFile.exists()) targetFile.delete()
-                if (!tempFile.renameTo(targetFile)) {
-                    tempFile.copyTo(targetFile, overwrite = true)
-                    tempFile.delete()
-                }
-
-                downloadedDao.insert(
-                    DownloadedSongEntity(
-                        videoId = upgradedSong.videoId,
-                        title = upgradedSong.title,
-                        artists = upgradedSong.artists.joinToString(", "),
-                        album = upgradedSong.album,
-                        duration = upgradedSong.duration,
-                        thumbnail = upgradedSong.thumbnail,
-                        filePath = targetFile.absolutePath,
-                        fileSizeBytes = targetFile.length()
-                    )
-                )
-
-                updateState(song.videoId, DownloadTaskState.Completed)
-                onResult?.invoke(Result.success(Unit))
-            } catch (e: Exception) {
-                File(downloadsDir, "${song.videoId}.m4a.tmp").delete()
-                File(downloadsDir, "${song.videoId}.webm.tmp").delete()
-                updateState(song.videoId, DownloadTaskState.Failed(e.message ?: "Download failed"))
-                onResult?.invoke(Result.failure(e))
             }
         }
     }
@@ -114,7 +119,7 @@ class SongDownloadManager private constructor(context: Context) {
         outputFile: File,
         onProgress: (Float) -> Unit
     ) {
-        val chunkSize = 512L * 1024L // 512 KB per Range request so googlevideo does not abort the socket
+        val chunkSize = 512L * 1024L
         var offset = 0L
         var totalSize = -1L
 
@@ -176,7 +181,6 @@ class SongDownloadManager private constructor(context: Context) {
                             offset += bytesReadInChunk
                             chunkWritten = true
 
-                            // If server ignored Range and returned full 200 stream, we are done
                             if (response.code == 200) {
                                 totalSize = offset
                             }
