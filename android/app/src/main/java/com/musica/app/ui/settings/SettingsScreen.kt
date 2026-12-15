@@ -379,7 +379,7 @@ fun SettingsScreen(
             item {
                 SettingsSection(title = "About") {
                     Text(
-                        text = "Musica v1.0",
+                        text = "Musica v1.3.0",
                         color = Color.White,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold
