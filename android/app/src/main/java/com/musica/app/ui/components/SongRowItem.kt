@@ -72,21 +72,36 @@ fun SongRowItem(
     isCurrentSong: Boolean,
     isPlaying: Boolean,
     isPlaybackLoading: Boolean,
-    onAddToPlaylist: (Song) -> Unit
+    onAddToPlaylist: (Song) -> Unit,
+    isLikedOverride: Boolean? = null,
+    isDownloadedOverride: Boolean? = null,
+    downloadTaskStateOverride: DownloadTaskState? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val thumbPx = with(LocalDensity.current) { 58.dp.roundToPx() }
 
-    val likedFlow = remember(song.videoId) { libraryViewModel.isLiked(song.videoId) }
-    val dbIsLiked by likedFlow.collectAsState()
+    val dbIsLiked = if (isLikedOverride != null) {
+        isLikedOverride
+    } else {
+        val likedFlow = remember(song.videoId) { libraryViewModel.isLiked(song.videoId) }
+        likedFlow.collectAsState().value
+    }
 
     val downloadManager = remember { SongDownloadManager.getInstance(context) }
-    val downloadStates by downloadManager.activeStates.collectAsState()
-    val taskState = downloadStates[song.videoId]
+    val taskState = if (isDownloadedOverride != null || downloadTaskStateOverride != null) {
+        downloadTaskStateOverride
+    } else {
+        val downloadStates by downloadManager.activeStates.collectAsState()
+        downloadStates[song.videoId]
+    }
 
-    val downloadedFlow = remember(song.videoId) { libraryViewModel.isDownloaded(song.videoId) }
-    val isDownloadedDb by downloadedFlow.collectAsState()
+    val isDownloadedDb = if (isDownloadedOverride != null) {
+        isDownloadedOverride
+    } else {
+        val downloadedFlow = remember(song.videoId) { libraryViewModel.isDownloaded(song.videoId) }
+        downloadedFlow.collectAsState().value
+    }
     val isOfflineAvailable = isDownloadedDb || taskState is DownloadTaskState.Completed
 
     var optimisticLiked by remember(song.videoId) { mutableStateOf<Boolean?>(null) }
@@ -136,9 +151,9 @@ fun SongRowItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
             .background(
-                if (isCurrentSong) Color.White.copy(alpha = 0.12f) else Color.Transparent
+                color = if (isCurrentSong) Color.White.copy(alpha = 0.12f) else Color.Transparent,
+                shape = RoundedCornerShape(12.dp)
             )
             .clickable { playbackViewModel.playSong(song) }
             .padding(vertical = 7.dp, horizontal = 6.dp),
