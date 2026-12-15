@@ -43,16 +43,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.musica.app.data.model.Song
 import com.musica.app.data.model.TopSong
 import com.musica.app.data.repository.StatsPeriod
 import com.musica.app.ui.player.PlaybackViewModel
+import com.musica.app.ui.theme.DynamicAlbumColors
+import com.musica.app.ui.theme.LocalAlbumTheme
 import com.musica.app.util.ThumbnailUtils
 
 @Composable
@@ -61,9 +66,14 @@ fun StatsScreen(
     playbackViewModel: PlaybackViewModel,
     navController: NavController
 ) {
+    val context = LocalContext.current
+    val thumbPx = with(LocalDensity.current) { 48.dp.roundToPx() }
+    val albumTheme = LocalAlbumTheme.current
+
     val topSongs by viewModel.top50Songs.collectAsState()
     val selectedPeriod by viewModel.selectedPeriod.collectAsState()
     val top50PlaylistId by viewModel.top50PlaylistId.collectAsState()
+    val currentSong by playbackViewModel.currentSong.collectAsState()
 
     LaunchedEffect(Unit) {
         viewModel.syncTop50Playlist()
@@ -98,9 +108,9 @@ fun StatsScreen(
                 top = 10.dp,
                 bottom = 165.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item {
+            item(key = "header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
@@ -125,9 +135,9 @@ fun StatsScreen(
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.12f))
+                                .background(albumTheme.surfaceElevated)
                                 .border(
-                                    BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
+                                    BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
                                     CircleShape
                                 )
                                 .clickable { navController.navigate("playlist/$playlistId") }
@@ -144,7 +154,7 @@ fun StatsScreen(
                 }
             }
 
-            item {
+            item(key = "periods") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -157,25 +167,17 @@ fun StatsScreen(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(
-                                    if (selected) Color.White.copy(alpha = 0.24f)
-                                    else Color.White.copy(alpha = 0.08f)
-                                )
-                                .border(
-                                    BorderStroke(
-                                        1.dp,
-                                        if (selected) Color.White.copy(alpha = 0.38f)
-                                        else Color.White.copy(alpha = 0.08f)
-                                    ),
-                                    RoundedCornerShape(10.dp)
+                                    if (selected) albumTheme.accent
+                                    else albumTheme.surfaceContainer
                                 )
                                 .clickable { viewModel.setPeriod(period) }
                                 .padding(horizontal = 14.dp, vertical = 8.dp)
                         ) {
                             Text(
                                 text = period.label,
-                                color = Color.White,
+                                color = if (selected) albumTheme.onAccent else Color.White,
                                 fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                             )
                         }
                     }
@@ -183,16 +185,11 @@ fun StatsScreen(
             }
 
             if (topSongs.isEmpty()) {
-                item {
+                item(key = "empty") {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .border(
-                                BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
-                                RoundedCornerShape(16.dp)
-                            )
+                            .background(albumTheme.surfaceContainer, RoundedCornerShape(16.dp))
                             .padding(28.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
@@ -218,7 +215,7 @@ fun StatsScreen(
                     }
                 }
             } else {
-                item {
+                item(key = "metrics") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -227,18 +224,20 @@ fun StatsScreen(
                             label = "TOTAL PLAYS",
                             value = "$totalPlays",
                             subtitle = "${topSongs.size} ranked tracks",
+                            surfaceColor = albumTheme.surfaceContainer,
                             modifier = Modifier.weight(1f)
                         )
                         StatMetricCard(
                             label = "#1 MOST PLAYED",
                             value = topSongs.firstOrNull()?.title.orEmpty(),
                             subtitle = "${topSongs.firstOrNull()?.playCount ?: 0} plays",
+                            surfaceColor = albumTheme.surfaceContainer,
                             modifier = Modifier.weight(1f)
                         )
                     }
                 }
 
-                item {
+                item(key = "actions") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -248,7 +247,7 @@ fun StatsScreen(
                                 .weight(1f)
                                 .height(46.dp)
                                 .clip(CircleShape)
-                                .background(Color.White)
+                                .background(albumTheme.accent)
                                 .clickable {
                                     if (songs.isNotEmpty()) {
                                         playbackViewModel.playSongs(songs = songs, shuffle = false)
@@ -261,13 +260,13 @@ fun StatsScreen(
                                 Icon(
                                     imageVector = Icons.Default.PlayArrow,
                                     contentDescription = "Play All",
-                                    tint = Color.Black,
+                                    tint = albumTheme.onAccent,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = "Play all",
-                                    color = Color.Black,
+                                    color = albumTheme.onAccent,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -279,9 +278,9 @@ fun StatsScreen(
                                 .weight(1f)
                                 .height(46.dp)
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.10f))
+                                .background(albumTheme.surfaceElevated)
                                 .border(
-                                    BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+                                    BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
                                     CircleShape
                                 )
                                 .clickable {
@@ -311,7 +310,7 @@ fun StatsScreen(
                     }
                 }
 
-                item {
+                item(key = "heading") {
                     Text(
                         text = "Your Top 50 Songs",
                         color = Color.White,
@@ -322,11 +321,15 @@ fun StatsScreen(
 
                 itemsIndexed(
                     items = topSongs,
-                    key = { index, item -> "${item.videoId}_$index" }
+                    key = { _, item -> item.videoId }
                 ) { index, song ->
                     TopSongCardRow(
                         position = index + 1,
                         song = song,
+                        isCurrent = currentSong?.videoId == song.videoId,
+                        albumTheme = albumTheme,
+                        context = context,
+                        thumbPx = thumbPx,
                         onClick = {
                             val queueSlice = songs.drop(index)
                             if (queueSlice.isNotEmpty()) {
@@ -349,16 +352,12 @@ private fun StatMetricCard(
     label: String,
     value: String,
     subtitle: String,
+    surfaceColor: Color,
     modifier: Modifier = Modifier
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = 0.08f))
-            .border(
-                BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
-                RoundedCornerShape(14.dp)
-            )
+            .background(surfaceColor, RoundedCornerShape(14.dp))
             .padding(14.dp)
     ) {
         Text(
@@ -392,12 +391,25 @@ private fun StatMetricCard(
 private fun TopSongCardRow(
     position: Int,
     song: TopSong,
+    isCurrent: Boolean,
+    albumTheme: DynamicAlbumColors,
+    context: android.content.Context,
+    thumbPx: Int,
     onClick: () -> Unit
 ) {
     val highResThumb = remember(song.videoId, song.thumbnail) {
-        ThumbnailUtils.toHighRes(song.thumbnail, song.videoId, targetSizePx = 300)
+        ThumbnailUtils.toHighRes(song.thumbnail, song.videoId, targetSizePx = 240)
     }
-    var thumbModel by remember(highResThumb) { mutableStateOf<Any?>(highResThumb) }
+    var thumbUrl by remember(highResThumb) { mutableStateOf(highResThumb) }
+
+    val imageRequest = remember(thumbUrl, thumbPx) {
+        ImageRequest.Builder(context)
+            .data(thumbUrl)
+            .size(thumbPx, thumbPx)
+            .crossfade(false)
+            .allowHardware(true)
+            .build()
+    }
 
     val rankColor = when (position) {
         1 -> Color(0xFFFFD54F)
@@ -409,11 +421,9 @@ private fun TopSongCardRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color.White.copy(alpha = 0.08f))
-            .border(
-                BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
-                RoundedCornerShape(12.dp)
+            .background(
+                color = if (isCurrent) albumTheme.surfaceElevated.copy(alpha = 0.9f) else albumTheme.surfaceContainer,
+                shape = RoundedCornerShape(12.dp)
             )
             .clickable { onClick() }
             .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -428,11 +438,11 @@ private fun TopSongCardRow(
         )
 
         AsyncImage(
-            model = thumbModel,
+            model = imageRequest,
             contentDescription = song.title,
             onError = {
                 val fallback = ThumbnailUtils.fallbackUrl(song.videoId)
-                if (thumbModel != fallback) thumbModel = fallback
+                if (thumbUrl != fallback) thumbUrl = fallback
             },
             modifier = Modifier
                 .size(48.dp)
@@ -445,9 +455,9 @@ private fun TopSongCardRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = song.title,
-                color = Color.White,
+                color = if (isCurrent) albumTheme.accent else Color.White,
                 fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -465,8 +475,7 @@ private fun TopSongCardRow(
 
         Box(
             modifier = Modifier
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.12f))
+                .background(albumTheme.surfaceElevated, CircleShape)
                 .padding(horizontal = 10.dp, vertical = 4.dp)
         ) {
             Text(
